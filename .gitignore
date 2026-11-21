@@ -16,6 +16,7 @@ env/
 *.mp4
 *.zip
 models/*.joblib
+models/*.pt
 
 # macOS
 .DS_Store

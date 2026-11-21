@@ -1,0 +1,4 @@
+# Deep-learning packages, for scripts/train_deep.py only.
+# Not in requirements.txt on purpose: the web version of the app (stlite) cannot install torch.
+# Install:  uv pip install --python .venv/bin/python -r requirements.txt -r requirements-dl.txt
+torch==2.15.0
