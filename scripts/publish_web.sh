@@ -8,6 +8,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/.web-build"
 rm -rf "$OUT"; SITE="$OUT/app"; mkdir -p "$SITE/data"
 cp "$ROOT/app.py" "$SITE/"
+cp "$ROOT/data/dummy_arm_clean_log.csv" "$SITE/data/"
+mkdir -p "$SITE/models" && cp "$ROOT/models/shoulder_lift_net_A.npz" "$SITE/models/"
 # The browser reads parquet with fastparquet, which breaks on the dot in "observation.state":
 # the web copies name it "observation_state" (app.py renames it back).
 "$ROOT/.venv/bin/python" - "$ROOT/data" "$SITE/data" <<'PY'
@@ -35,8 +37,10 @@ cat > "$SITE/index.html" <<'HTML'
       entrypoint: "app.py",
       files: {
         "app.py": { url: "app.py" },
-        "data/dummy_sim_point.parquet": { url: "data/dummy_sim_point.parquet" },
-        "data/so101_pickplace.parquet": { url: "data/so101_pickplace.parquet" },
+        "data/dummy_arm_clean.parquet": { url: "data/dummy_arm_clean.parquet" },
+        "data/dummy_arm_clean_log.csv": { url: "data/dummy_arm_clean_log.csv" },
+        "data/shoulder_lift_predictions.parquet": { url: "data/shoulder_lift_predictions.parquet" },
+        "models/shoulder_lift_net_A.npz": { url: "models/shoulder_lift_net_A.npz" },
       },
     }, document.getElementById("root"));
   </script>
