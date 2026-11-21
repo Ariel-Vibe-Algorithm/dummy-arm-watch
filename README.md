@@ -179,6 +179,8 @@ streamlit run app.py
 
 הדשבורד נפתח בדפדפן, בכתובת http://localhost:8501. הנתונים, הנקיים והגולמיים, כבר בתיקייה `data/`, ולא צריך להוריד שום דבר.
 
+**נבדק בסביבה נקייה ב־21.11.2026:** venv חדש עם Python 3.12.14, ‏`pip install -r requirements.txt` מאפס (41 חבילות, בלי PyTorch), ו-`streamlit run app.py` על עותק של הריפו מה-commit: שלוש הלשוניות עולות, 13 מדדים והגרפים, בלי שגיאות.
+
 לבנות מחדש את הנתונים הנקיים מהקבצים הגולמיים (כמה שניות): `python scripts/clean_data.py`. הוא כותב את `data/dummy_arm_clean.parquet` ואת `data/dummy_arm_clean_log.csv`.
 את צילום המסך של הדשבורד (`docs/m2/dashboard.png`) מצלם `node scripts/dashboard_shot.mjs`, כשהדשבורד רץ.
 
