@@ -1,0 +1,4 @@
+# For the M2 notebook (m2_eda.ipynb) only; the app does not need these.
+# Install:  pip install -r requirements.txt -r requirements-notebook.txt
+matplotlib==3.11.2
+ipykernel==7.4.0
