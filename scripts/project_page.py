@@ -38,14 +38,14 @@ code {{ padding:1px 4px; }} pre {{ padding:10px; overflow-x:auto; text-align:lef
 <body><main>
 <div class="hero">
   <h1>🦾 Dummy Arm Watch</h1>
-  <p>קורס "וייב קודינג עם קלוד", אוניברסיטת אריאל, סמסטר א' תשפ"ז · אבן דרך M1 · איתן ג'וסף (הנדסת חשמל)</p>
+  <p>קורס "וייב קודינג עם קלוד", אוניברסיטת אריאל, סמסטר א' תשפ"ז · אבן דרך M3 · איתן ג'וסף (הנדסת חשמל)</p>
 </div>
 <div class="cards">
-  <a class="card" href="app/"><b>▶ האפליקציה</b><span>רצה בדפדפן, בלי התקנה (טעינה ראשונה כ-20 שניות)</span></a>
+  <a class="card" href="app/"><b>▶ האפליקציה</b><span>רצה בדפדפן, בלי התקנה (הטעינה הראשונה: עד כדקה)</span></a>
   <a class="card" href="https://my-dummy-robot.vercel.app"><b>🤖 מודל התלת-מימד</b><span>הרובוט Dummy: חקירה, בנייה ב-39 שלבים, תנועה</span></a>
   <a class="card" href="https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch"><b>💻 הריפו בגיטהאב</b><span>הקוד וכל היסטוריית ה-commits</span></a>
   <a class="card" href="#readme"><b>📄 README.md</b><span>הגדרת הפרויקט המלאה (למטה בעמוד)</span></a>
-  <a class="card" href="files/dummy-arm-watch.zip" download><b>⬇ כל קבצי הפרויקט (zip)</b><span>README, app.py, CLAUDE.md, requirements.txt, .gitignore, data/</span></a>
+  <a class="card" href="files/dummy-arm-watch.zip" download><b>⬇ כל קבצי הפרויקט (zip)</b><span>הקוד, הנתונים, המודל, הבדיקות והמסמכים</span></a>
 </div>
 <section>
   <h2>קבצי הפרויקט</h2>
@@ -60,9 +60,10 @@ const md = {json.dumps(readme, ensure_ascii=False)};
 const el = document.getElementById("readme");
 try {{
   el.innerHTML = marked.parse(md);
-  el.querySelectorAll("a[href]").forEach(a => {{
-    const h = a.getAttribute("href");
-    if (!/^(https?:|#|mailto:)/.test(h)) a.setAttribute("href", "files/" + h.replace(/^\\.\\//, ""));
+  el.querySelectorAll("a[href], img[src]").forEach(e => {{
+    const key = e.tagName === "IMG" ? "src" : "href";  // the pictures in the README are files too
+    const h = e.getAttribute(key);
+    if (!/^(https?:|#|mailto:)/.test(h)) e.setAttribute(key, "files/" + h.replace(/^\\.\\//, ""));
   }});
 }} catch (e) {{ el.innerHTML = "<pre></pre>"; el.firstChild.textContent = md; }}
 </script>

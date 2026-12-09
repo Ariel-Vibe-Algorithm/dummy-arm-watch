@@ -119,6 +119,24 @@ def load_analysis() -> dict:
     return json.loads(ANALYSIS.read_text(encoding="utf-8"))
 
 
+@st.cache_resource
+def files_read() -> dict:
+    """When each data and model file was last written, as the app last read them (kept between runs of the page)."""
+    return {}
+
+
+# The loaders above keep each file in memory. A script that writes a file again while the app runs (a new training,
+# scripts/train_m3.py) changes when it was written: then every copy in memory is dropped and the files are read
+# again, as after a restart, so the app never mixes an old model in memory with new files on disk.
+file_times = {path.name: path.stat().st_mtime_ns if path.exists() else None
+              for path in (CLEAN, CLEAN_LOG, PREDICTIONS, COMPARISON, MODEL, BAND, INFO, ANALYSIS)}
+if files_read() != file_times:
+    st.cache_data.clear()
+    load_model.clear()
+    files_read().clear()
+    files_read().update(file_times)
+
+
 def file_hash(path: Path) -> str:
     """The SHA-256 of a file: the same hash as in models/m3_model_info.json means the very file that was checked."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -924,10 +942,12 @@ def lifecycle_section(info: dict, report: dict) -> None:
 
 
 st.set_page_config(page_title="Dummy Arm Watch", page_icon="🦾", layout="wide")
-st.markdown(  # Hebrew text reads right to left, and a row of columns (and of tabs) starts from the right
+st.markdown(  # Hebrew text reads right to left, a row of columns (and of tabs) starts from the right, and code
+    # inside a Hebrew sentence stays left to right (else `data/` shows as /data and `<joint>_lag` as joint>_lag<)
     "<style>h2, h3, h4, .stMarkdown, .stCaption, .stAlert, .stMetric, .stExpander summary, "
     "[data-testid='stWidgetLabel'], [data-testid='stSidebar'] h2 {direction: rtl; text-align: right;} "
     "[data-baseweb='tab-list'] {direction: rtl;} .stMarkdown td {unicode-bidi: plaintext; text-align: right;} "
+    ":not(pre) > code {direction: ltr; unicode-bidi: isolate;} "
     "[data-testid='stHorizontalBlock'] {direction: rtl;} [data-testid='stHorizontalBlock'] > div {direction: ltr;}</style>",
     unsafe_allow_html=True,
 )
