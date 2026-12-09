@@ -5,8 +5,10 @@ import html, json, pathlib, sys
 REPO = "https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch"
 readme = pathlib.Path(sys.argv[1]).read_text()
 files_dir = pathlib.Path(sys.argv[2])
-files = sorted(p.relative_to(files_dir).as_posix() for p in files_dir.rglob("*") if p.is_file())
-rows = "\n".join(  # dir="ltr": a file name reads left to right (on a Hebrew page, .gitignore showed as gitignore.)
+# Vercel does not upload a file named .gitignore (it skips it by default), so a link to it was a 404: it stays out
+# of the list, and is in the zip.
+files = sorted(p.relative_to(files_dir).as_posix() for p in files_dir.rglob("*") if p.is_file() and p.name != ".gitignore")
+rows = "\n".join(  # dir="ltr": a file name reads left to right (on a Hebrew page, the dot of .github jumped to the end)
     f'<li><a href="files/{html.escape(f)}" download dir="ltr">{html.escape(f)}</a> '
     f'<span class="size">({(files_dir / f).stat().st_size / 1024:,.1f} KB)</span></li>' for f in files
 )
