@@ -2,11 +2,12 @@
 Run by scripts/publish_web.sh:  python3 project_page.py README.md <files dir>"""
 import html, json, pathlib, sys
 
+REPO = "https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch"
 readme = pathlib.Path(sys.argv[1]).read_text()
 files_dir = pathlib.Path(sys.argv[2])
 files = sorted(p.relative_to(files_dir).as_posix() for p in files_dir.rglob("*") if p.is_file())
-rows = "\n".join(
-    f'<li><a href="files/{html.escape(f)}" download>{html.escape(f)}</a> '
+rows = "\n".join(  # dir="ltr": a file name reads left to right (on a Hebrew page, .gitignore showed as gitignore.)
+    f'<li><a href="files/{html.escape(f)}" download dir="ltr">{html.escape(f)}</a> '
     f'<span class="size">({(files_dir / f).stat().st_size / 1024:,.1f} KB)</span></li>' for f in files
 )
 print(f"""<!doctype html>
@@ -43,7 +44,7 @@ code {{ padding:1px 4px; }} pre {{ padding:10px; overflow-x:auto; text-align:lef
 <div class="cards">
   <a class="card" href="app/"><b>▶ האפליקציה</b><span>רצה בדפדפן, בלי התקנה (הטעינה הראשונה: עד כדקה)</span></a>
   <a class="card" href="https://my-dummy-robot.vercel.app"><b>🤖 מודל התלת-מימד</b><span>הרובוט Dummy: חקירה, בנייה ב-39 שלבים, תנועה</span></a>
-  <a class="card" href="https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch"><b>💻 הריפו בגיטהאב</b><span>הקוד וכל היסטוריית ה-commits</span></a>
+  <a class="card" href="{REPO}"><b>💻 הריפו בגיטהאב</b><span>הקוד וכל היסטוריית ה-commits</span></a>
   <a class="card" href="#readme"><b>📄 README.md</b><span>הגדרת הפרויקט המלאה (למטה בעמוד)</span></a>
   <a class="card" href="files/dummy-arm-watch.zip" download><b>⬇ כל קבצי הפרויקט (zip)</b><span>הקוד, הנתונים, המודל, הבדיקות והמסמכים</span></a>
 </div>
@@ -62,8 +63,10 @@ try {{
   el.innerHTML = marked.parse(md);
   el.querySelectorAll("a[href], img[src]").forEach(e => {{
     const key = e.tagName === "IMG" ? "src" : "href";  // the pictures in the README are files too
-    const h = e.getAttribute(key);
-    if (!/^(https?:|#|mailto:)/.test(h)) e.setAttribute(key, "files/" + h.replace(/^\\.\\//, ""));
+    const h = e.getAttribute(key).replace(/^\\.\\//, "");
+    if (/^(https?:|#|mailto:)/.test(h)) return;
+    // a folder (data/) has no page on this site, so it opens on GitHub, as it does from the README there
+    e.setAttribute(key, h.endsWith("/") ? "{REPO}/tree/main/" + h : "files/" + h);
   }});
 }} catch (e) {{ el.innerHTML = "<pre></pre>"; el.firstChild.textContent = md; }}
 </script>
