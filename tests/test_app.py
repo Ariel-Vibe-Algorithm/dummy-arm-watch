@@ -1,6 +1,8 @@
 """The app, end to end, with Streamlit's AppTest (no browser): every tab runs, and the planned move reacts."""
 
+import os
 import re
+from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
@@ -52,3 +54,22 @@ def test_a_minus_stays_on_the_left_of_its_number():
     unwrapped = [on_screen[max(0, m.start() - 20):m.end()]
                  for m in re.finditer(r"(?:^|(?<=[\s(\[־:]))[-−]\d", on_screen, re.MULTILINE)]
     assert not unwrapped
+
+
+def test_a_file_written_again_is_read_again(monkeypatch):
+    """A new training while the app runs writes the model files again: the app reads them again, and does not keep
+    the old copies in memory (an old copy of m3_model_info.json once broke the deploy check of a running app)."""
+    info = ROOT / "models" / "m3_model_info.json"
+    run_app()  # the copies in memory are filled
+    read = []
+    real = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *args, **kwargs: read.append(self.name) or real(self, *args, **kwargs))
+    run_app()
+    assert info.name not in read  # nothing was written: from memory
+    when = info.stat()
+    os.utime(info, ns=(when.st_atime_ns, when.st_mtime_ns + 10**9))  # as if a training wrote it again, a second later
+    try:
+        app = run_app()
+    finally:
+        os.utime(info, ns=(when.st_atime_ns, when.st_mtime_ns))
+    assert info.name in read and not app.exception
