@@ -1,9 +1,11 @@
 // A picture of the dashboard for the README: docs/m2/dashboard.png, with headless Chrome.
 //
 //   streamlit run app.py          (in another terminal: the dashboard must be running)
-//   node scripts/dashboard_shot.mjs [url] [height]
+//   node scripts/dashboard_shot.mjs [url] [height] [tab] [out]
 //
 // url defaults to http://localhost:8501 (streamlit's own port); height is the picture's height in pixels (1500).
+// tab: a word of the tab to open first, e.g. M3; out: where to save, from the repo root. The picture of M3:
+//   node scripts/dashboard_shot.mjs http://localhost:8501 1900 M3 docs/m3/model_tab.png
 // Needs Google Chrome in /Applications and Node 22 or newer (its built-in WebSocket). No libraries.
 // The page is shown in the light theme, 1440 pixels wide, with the sidebar open, as on a laptop.
 import { spawn } from "node:child_process";
@@ -15,7 +17,8 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const url = process.argv[2] || "http://localhost:8501";
 const height = Number(process.argv[3] || 1500);
-const out = join(root, "docs", "m2", "dashboard.png");
+const tab = process.argv[4] || "";
+const out = join(root, process.argv[5] || join("docs", "m2", "dashboard.png"));
 // ready: the four metrics of the first row and at least two drawn charts
 const ready = "document.querySelectorAll('[data-testid=\"stMetric\"]').length >= 7 && document.querySelectorAll('canvas, svg.marks').length >= 2";
 
@@ -50,6 +53,12 @@ try {
     ok = r.result?.result?.value === true;
   }
   if (!ok) throw new Error(`the dashboard at ${url} did not show its numbers and charts in a minute: is it running?`);
+  if (tab) {
+    const click = `(() => { const t = [...document.querySelectorAll('[role="tab"]')].find((e) => e.innerText.includes(${JSON.stringify(tab)})); if (t) t.click(); return !!t; })()`;
+    const r = await send("Runtime.evaluate", { expression: click, returnByValue: true });
+    if (r.result?.result?.value !== true) throw new Error(`no tab with "${tab}" in its name`);
+    await sleep(4000); // the tab draws its charts a moment after it opens
+  }
   await sleep(2500); // the charts draw a moment after they appear
   const shot = await send("Page.captureScreenshot", { format: "png" });
   if (!shot.result?.data) throw new Error("Chrome did not return a picture");

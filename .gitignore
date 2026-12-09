@@ -17,6 +17,8 @@ env/
 *.zip
 models/*.joblib
 models/*.pt
+# ...except the M3 model: the app loads it (about 1 MB, written by scripts/train_m3.py)
+!models/shoulder_lift_m3.joblib
 
 # macOS
 .DS_Store

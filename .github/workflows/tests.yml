@@ -1,0 +1,19 @@
+# The tests on every push and pull request, on a clean machine: requirements.txt from nothing, then pytest.
+# They check that no input leaks the answer, that the app builds the inputs of training, that the table and the
+# model files are the ones that were checked, that the model beats the baseline, and that every tab of the app runs.
+name: tests
+on:
+  push:
+  pull_request:
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pytest
