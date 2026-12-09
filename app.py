@@ -942,10 +942,12 @@ def lifecycle_section(info: dict, report: dict) -> None:
 
 
 st.set_page_config(page_title="Dummy Arm Watch", page_icon="🦾", layout="wide")
-st.markdown(  # Hebrew text reads right to left, and a row of columns (and of tabs) starts from the right
+st.markdown(  # Hebrew text reads right to left, a row of columns (and of tabs) starts from the right, and code
+    # inside a Hebrew sentence stays left to right (else `data/` shows as /data and `<joint>_lag` as joint>_lag<)
     "<style>h2, h3, h4, .stMarkdown, .stCaption, .stAlert, .stMetric, .stExpander summary, "
     "[data-testid='stWidgetLabel'], [data-testid='stSidebar'] h2 {direction: rtl; text-align: right;} "
     "[data-baseweb='tab-list'] {direction: rtl;} .stMarkdown td {unicode-bidi: plaintext; text-align: right;} "
+    ":not(pre) > code {direction: ltr; unicode-bidi: isolate;} "
     "[data-testid='stHorizontalBlock'] {direction: rtl;} [data-testid='stHorizontalBlock'] > div {direction: ltr;}</style>",
     unsafe_allow_html=True,
 )
