@@ -12,7 +12,8 @@ rm -rf "$OUT"; SITE="$OUT/app"; mkdir -p "$SITE/data"
 cp "$ROOT/app.py" "$ROOT/features.py" "$SITE/"
 cp "$ROOT/data/dummy_arm_clean_log.csv" "$SITE/data/"
 mkdir -p "$SITE/models" && cp "$ROOT/models/shoulder_lift_m3.joblib" "$ROOT/models/shoulder_lift_m3_band.json" \
-  "$ROOT/models/m3_comparison.csv" "$ROOT/models/m3_model_info.json" "$ROOT/models/m3_analysis.json" "$SITE/models/"
+  "$ROOT/models/m3_comparison.csv" "$ROOT/models/m3_model_info.json" "$ROOT/models/m3_analysis.json" \
+  "$ROOT/models/m3_new_runs.json" "$SITE/models/"
 # The browser reads parquet with fastparquet, which breaks on the dot in "observation.state":
 # the web copies name it "observation_state" (app.py renames it back).
 "$ROOT/.venv/bin/python" - "$ROOT/data" "$SITE/data" <<'PY'
@@ -44,11 +45,13 @@ cat > "$SITE/index.html" <<'HTML'
         "data/dummy_arm_clean.parquet": { url: "data/dummy_arm_clean.parquet" },
         "data/dummy_arm_clean_log.csv": { url: "data/dummy_arm_clean_log.csv" },
         "data/m3_predictions.parquet": { url: "data/m3_predictions.parquet" },
+        "data/m3_new_runs_predictions.parquet": { url: "data/m3_new_runs_predictions.parquet" },
         "models/shoulder_lift_m3.joblib": { url: "models/shoulder_lift_m3.joblib" },
         "models/shoulder_lift_m3_band.json": { url: "models/shoulder_lift_m3_band.json" },
         "models/m3_comparison.csv": { url: "models/m3_comparison.csv" },
         "models/m3_model_info.json": { url: "models/m3_model_info.json" },
         "models/m3_analysis.json": { url: "models/m3_analysis.json" },
+        "models/m3_new_runs.json": { url: "models/m3_new_runs.json" },
       },
     }, document.getElementById("root"));
   </script>

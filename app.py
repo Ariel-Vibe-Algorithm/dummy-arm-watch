@@ -3,11 +3,13 @@
 Three tabs:
   the dashboard (M2)               the clean data of the real arm as numbers and charts, with the filters in the sidebar
   the data and what was fixed (M2) the Data Card and every cleaning step of scripts/clean_data.py
-  M3: the model                    five parts: a planned move with the lag the model predicts, its range, a drift
-                                   check and the speed advisor; how the model was chosen (3 algorithms tuned fairly,
+  M3: the model                    six parts: a planned move with the lag the model predicts, its range, a drift
+                                   check and the speed advisor; how the model was chosen (5 algorithms tuned fairly,
                                    against the baseline); the model on a run it never saw, with the monitor's alarms;
-                                   what it learned (gravity, importance, errors, learning curve, overfitting); and
-                                   its life: deploy (is it the same file), monitor, drift
+                                   what it learned (gravity, importance, errors, learning curve, overfitting); its
+                                   life: deploy (is it the same file), monitor, drift; and the runs that came after
+                                   its training: where it holds, the cart where it fails and why, a slow drift watch,
+                                   and what retraining fixes
 Run: streamlit run app.py
 """
 
@@ -23,18 +25,22 @@ import sklearn
 import streamlit as st
 
 # the inputs of the M3 model and its rules, the same as in training
-from features import ALARM_CYCLES, CYCLE, alarm_mask, from_commands, lifting, plan_move, predict_band, predict_lag
+from features import (
+    ALARM_CYCLES, CYCLE, DRIFT_WINDOW, alarm_mask, from_commands, lifting, plan_move, predict_band, predict_lag,
+)
 
 ROOT = Path(__file__).parent
 DATA = ROOT / "data"
 CLEAN = DATA / "dummy_arm_clean.parquet"  # written by scripts/clean_data.py
 CLEAN_LOG = DATA / "dummy_arm_clean_log.csv"  # the same script: every cleaning step, what was done and why
 PREDICTIONS = DATA / "m3_predictions.parquet"  # written by scripts/train_m3.py: every run, by models that never saw it
-COMPARISON = ROOT / "models" / "m3_comparison.csv"  # the same script: the baselines and the 3 algorithms
+COMPARISON = ROOT / "models" / "m3_comparison.csv"  # the same script: the baselines and the 5 algorithms
 MODEL = ROOT / "models" / "shoulder_lift_m3.joblib"  # the same script: the chosen Pipeline, trained on all 45 runs
 BAND = ROOT / "models" / "shoulder_lift_m3_band.json"  # the same script: the range, a table of the model's own errors
 INFO = ROOT / "models" / "m3_model_info.json"  # the same script: the model card in numbers
 ANALYSIS = ROOT / "models" / "m3_analysis.json"  # scripts/analyze_m3.py: what the model learned, drift, the monitor
+AFTER = DATA / "m3_new_runs_predictions.parquet"  # scripts/check_new_runs.py: the runs after training, as predicted
+AFTER_REPORT = ROOT / "models" / "m3_new_runs.json"  # the same script: their numbers, the slow watch, the retraining
 
 JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
 ARM = JOINTS[:5]  # in degrees; the gripper is on a 0-100 scale, so it stays out of the comparisons
@@ -49,7 +55,9 @@ MEASURED, COMMAND, PREDICTED = "#C98500", "#3987E5", "#D55181"
 QUIET = "#9AA4B2"  # the joints that are not selected, and the threshold line
 INK = "#8A94A6"  # numbers written next to the bars: readable on a light and on a dark page
 ALARM = "#E03C31"  # the monitor's alarms: a red stripe behind the lines
-SHORT_NAMES = {"mean": "קו הבסיס: הממוצע", "line": "הקו הישר", "ridge": "Ridge", "knn": "KNN", "hgb": "עצים בבוסטינג"}
+SHORT_NAMES = {"mean": "קו הבסיס: הממוצע", "line": "הקו הישר", "ridge": "Ridge", "knn": "KNN", "tree": "עץ החלטה",
+               "forest": "יער אקראי", "hgb": "עצים בבוסטינג"}
+GROUP_SHORT = {"later": "הצגות, אותו שולחן", "right": "הזרוע הימנית", "teleop": "teleop", "cart": "העגלה"}
 JOINT_NAMES = {"shoulder_pan": "הבסיס", "shoulder_lift": "הכתף", "elbow_flex": "המרפק", "wrist_flex": "כיפוף פרק היד",
                "wrist_roll": "סיבוב פרק היד", "gripper": "הצבת"}
 
@@ -80,7 +88,7 @@ def load_log() -> pd.DataFrame:
 @st.cache_data
 def load_predictions() -> pd.DataFrame:
     """One row per cycle of the clean data (45 runs, 30 per second), for the shoulder (shoulder_lift): the command,
-    the measured position, the lag between them (y), and the lag that each baseline and each of the 3 algorithms
+    the measured position, the lag between them (y), and the lag that each baseline and each of the 5 algorithms
     predicted from the commands alone. Every run was predicted by models that never saw it in training."""
     return pd.read_parquet(PREDICTIONS)
 
@@ -119,6 +127,13 @@ def load_analysis() -> dict:
     return json.loads(ANALYSIS.read_text(encoding="utf-8"))
 
 
+@st.cache_data
+def load_after() -> tuple[pd.DataFrame, dict]:
+    """The runs of the arm that came after the 45 of training (scripts/check_new_runs.py): one row per cycle as the M3
+    model predicted it, with its range, its alarms and the slow watch; and the numbers of every run and group."""
+    return pd.read_parquet(AFTER), json.loads(AFTER_REPORT.read_text(encoding="utf-8"))
+
+
 @st.cache_resource
 def files_read() -> dict:
     """When each data and model file was last written, as the app last read them (kept between runs of the page)."""
@@ -129,7 +144,7 @@ def files_read() -> dict:
 # scripts/train_m3.py) changes when it was written: then every copy in memory is dropped and the files are read
 # again, as after a restart, so the app never mixes an old model in memory with new files on disk.
 file_times = {path.name: path.stat().st_mtime_ns if path.exists() else None
-              for path in (CLEAN, CLEAN_LOG, PREDICTIONS, COMPARISON, MODEL, BAND, INFO, ANALYSIS)}
+              for path in (CLEAN, CLEAN_LOG, PREDICTIONS, COMPARISON, MODEL, BAND, INFO, ANALYSIS, AFTER, AFTER_REPORT)}
 if files_read() != file_times:
     st.cache_data.clear()
     load_model.clear()
@@ -515,8 +530,9 @@ def model_tab() -> None:
     fourth.metric("פיגורים שנפלו בתוך הטווח", f"{info['band']['all']:.0%}",
                   help="הטווח סביב החיזוי צריך להכיל 8 פיגורים מתוך 10. זה כמה הוא הכיל בהרצות שהמודל לא ראה.")
 
-    plan, compare, check, learned, life = st.tabs(
-        ["🎯 מתכננים תנועה", "⚖️ ההשוואה והבחירה", "🔍 בדיקה על הרצה", "🧠 מה המודל למד", "📡 ניטור ו-drift"])
+    plan, compare, check, learned, life, after = st.tabs(
+        ["🎯 מתכננים תנועה", "⚖️ ההשוואה והבחירה", "🔍 בדיקה על הרצה", "🧠 מה המודל למד", "📡 ניטור ו-drift",
+         "🆕 אחרי האימון"])
     with plan:
         plan_section(info)
     with compare:
@@ -527,6 +543,8 @@ def model_tab() -> None:
         learned_section(table, info, report)
     with life:
         lifecycle_section(info, report)
+    with after:
+        after_section()
 
 
 def plan_section(info: dict) -> None:
@@ -621,9 +639,10 @@ def plan_section(info: dict) -> None:
 
 def compare_section(table: pd.DataFrame, info: dict, report: dict) -> None:
     chosen = info["chosen"]
-    best, base, line, ridge, knn = (table.loc[key] for key in (chosen, "mean", "line", "ridge", "knn"))
+    best, base, line, ridge, knn, tree, forest = (
+        table.loc[key] for key in (chosen, "mean", "line", "ridge", "knn", "tree", "forest"))
     win = {row["other"]: row for row in report["win"]}
-    st.markdown("#### 3 אלגוריתמים על אותה חלוקה, מול קו הבסיס")
+    st.markdown(f"#### {int((table['kind'] == 'algorithm').sum())} אלגוריתמים על אותה חלוקה, מול קו הבסיס")
     st.markdown(
         "כל אלגוריתם הוא Pipeline משלו (סקיילינג ואחריו המודל), וכולם נבדקו על **אותה חלוקה** שבה נמדד קו הבסיס "
         "ב-`baseline.md`: חמישה קיפולים לפי הרצה (`GroupKFold`). כך כל הרצה נחזתה על ידי מודל שלא ראה אותה באימון. "
@@ -652,7 +671,7 @@ def compare_section(table: pd.DataFrame, info: dict, report: dict) -> None:
     seen_new = ["על הרצות שהמודל ראה", "על הרצות חדשות"]
     data = pd.DataFrame([
         {"model": SHORT_NAMES[key], "where": where, "mae": float(table.loc[key, column])}
-        for key in ("ridge", "knn", chosen)
+        for key in ("ridge", "knn", "tree", "forest", chosen)
         for where, column in zip(seen_new, ("train_mae_all", "mae_all"))
     ])
     bars = alt.Chart(data).mark_bar(cornerRadiusEnd=4, height=14).encode(
@@ -664,15 +683,16 @@ def compare_section(table: pd.DataFrame, info: dict, report: dict) -> None:
         tooltip=[alt.Tooltip("model:N", title="מודל"), alt.Tooltip("where:N", title="איפה"),
                  alt.Tooltip("mae:Q", title="MAE", format=".3f")],
     )
-    show(bars, 200)
+    show(bars, 320)
     st.caption("לכל אלגוריתם: הטעות על ההרצות שהוא אומן עליהן, ועל הרצות שלא ראה. ככל שהפער גדול יותר, הוא שינן יותר.")
 
     knn_moving_clear = win["knn"]["high_moving"] < 0
     knn_all_clear = win["knn"]["high_all"] < 0
+    forest_tied = win["forest"]["high_all"] >= 0  # the 95% range of the difference reaches 0
     st.markdown(
         f"**למה {best['name']}:**\n"
-        f"- **הטעות הקטנה ביותר:** {best['mae_all']:.3f}° על כל המחזורים ו־{best['mae_moving']:.3f}° כשהכתף זזה, "
-        f"ו-R² של {best['r2_all']:.2f}. קו הבסיס טועה ב־{base['mae_all']:.2f}° וב־{base['mae_moving']:.2f}°, והקו הישר "
+        f"- **הטעות הקטנה ביותר על כל המחזורים,** הכלל שנקבע לפני שראינו תוצאות: {best['mae_all']:.3f}°, "
+        f"ו־{best['mae_moving']:.3f}° כשהכתף זזה, ו-R² של {best['r2_all']:.2f}. קו הבסיס טועה ב־{base['mae_all']:.2f}° וב־{base['mae_moving']:.2f}°, והקו הישר "
         f"על המהירות ב־{line['mae_all']:.2f}° וב־{line['mae_moving']:.2f}°.\n"
         f"- **הניצחון אמיתי, לא מזל של חלוקה:** הרצה מול הרצה, הוא טוב מ-KNN ב־{win['knn']['wins']} מתוך "
         f"{win['knn']['runs']} ההרצות, ומ-Ridge ב־{win['ridge']['wins']}. על כל המחזורים הוא טועה ב־"
@@ -689,6 +709,19 @@ def compare_section(table: pd.DataFrame, info: dict, report: dict) -> None:
         f"קלטים עם פיגור שונה, ו-KNN ממצע את {knn['setting'].removeprefix('k=')} השכנים שלהם. הקובץ שלו גדול "
         f"פי {knn['file_kb'] / best['file_kb']:.1f}, כי הוא שומר את כל נתוני האימון, והחיזוי איטי "
         f"פי {knn['predict_ms_1000'] / best['predict_ms_1000']:.1f}.\n"
+        f"- **עץ החלטה אחד משנן:** על ההרצות שראה הוא טועה ב־{tree['train_mae_all']:.3f}°, ועל הרצות חדשות ב־"
+        f"{tree['mae_all']:.3f}° (ו־{tree['mae_moving']:.3f}° כשהכתף זזה). עץ אחד מחלק את הקלטים לקופסאות, וחוזה מספר "
+        f"אחד בכל קופסה. {best['name']} טובים ממנו ב־{win['tree']['wins']} מתוך {win['tree']['runs']} ההרצות"
+        + (", והטווח של 95% לא מגיע ל־0.\n" if win["tree"]["high_all"] < 0 else ", אבל הטווח של 95% מגיע ל־0.\n")
+        + "- **יער אקראי** (הרבה עצים, כל אחד על מדגם אחר של הנתונים, והחיזוי הוא הממוצע שלהם): "
+        f"{forest['mae_all']:.3f}° על כל המחזורים ו־{forest['mae_moving']:.3f}° כשהכתף זזה"
+        + (f", אפילו קצת פחות מ־{best['mae_moving']:.3f}°" if forest["mae_moving"] < best["mae_moving"] else "")
+        + f". הרצה מול הרצה, {best['name']} טובים ממנו ב־{win['forest']['wins']} מתוך {win['forest']['runs']}"
+        + (", והטווח של 95% של ההפרש מגיע ל־0: בתוך הרעש של החלוקה, **השניים שווים**. מה שמכריע הוא הכלל שנקבע "
+           "מראש, ומה שקורה בענן: " if forest_tied else ", והטווח של 95% לא מגיע ל־0. ועוד: ")
+        + f"הקובץ של היער גדול פי {forest['file_kb'] / best['file_kb']:.0f} ({forest['file_kb'] / 1024:.1f} MB), "
+        f"והחיזוי שלו איטי פי {forest['predict_ms_1000'] / best['predict_ms_1000']:.1f}. בגרסת האינטרנט, כל מי שפותח "
+        "את האפליקציה היה מוריד את הקובץ הזה.\n"
         f"- **התאמת יתר (overfitting):** על ההרצות שאומן עליהן המודל טועה ב־{best['train_mae_all']:.3f}°, ועל הרצות "
         f"חדשות ב־{best['mae_all']:.3f}°. בגלל הפער הזה המספר שקובע הוא זה של ההרצות החדשות, וזה המספר בטבלה. "
         "סיבוב אחרי סיבוב של העצים, בלשונית 'מה המודל למד'.\n"
@@ -696,14 +729,14 @@ def compare_section(table: pd.DataFrame, info: dict, report: dict) -> None:
         f"{ms(best['predict_ms_1000'])}. הזמנים נמדדו במחשב שאימן, ומשתנים קצת מריצה לריצה."
     )
     with st.expander("ההגדרות שנוסו, ומה כל אחת נתנה"):
-        for key in ("ridge", "knn", "hgb"):
+        for key in ("ridge", "knn", "tree", "forest", "hgb"):
             tried = pd.DataFrame(info["settings_tried"][key])
             st.markdown(f"**{table.loc[key, 'name']}:** נבחרה `{table.loc[key, 'setting']}`. "
                         f"בבחירה הפנימית של חמשת הקיפולים היא נבחרה {int(table.loc[key, 'folds_same_setting'])} פעמים מתוך 5.")
             st.dataframe(tried.rename(columns={"setting": "הגדרה", "mae": "MAE בחמישה קיפולים על כל ההרצות"}).round(4),
                          hide_index=True)
         trees = pd.DataFrame(info["settings_tried"]["hgb"])
-        st.caption(f"בעצים כל ההגדרות נתנו בין {trees['mae'].min():.3f}° ל־{trees['mae'].max():.3f}°: ההגדרה כמעט לא משנה, "
+        st.caption(f"בעצים בבוסטינג כל ההגדרות נתנו בין {trees['mae'].min():.3f}° ל־{trees['mae'].max():.3f}°: ההגדרה כמעט לא משנה, "
                    "ולכן הקיפולים בחרו הגדרות שונות. 127 עלים בכל עץ גרוע מעט מ־31 ומ־63: עצים גדולים מדי משננים.")
 
 
@@ -717,8 +750,10 @@ def check_section(table: pd.DataFrame, info: dict, report: dict) -> None:
     first_run = int((names == "speed-shoulder").to_numpy().argmax())  # a run where the shoulder moves at four speeds
     run = st.selectbox("הרצה (בדיקת קצה, או הרצה של ההצגה)", list(names.index), index=first_run, format_func=names.get)
     one = pred[pred["run"] == run]
-    for column, key in zip(st.columns(len(table)), table.index):
-        column.metric(SHORT_NAMES[key], f"{(one['lag'] - one[f'pred_{key}']).abs().mean():.3f}°")
+    keys = list(table.index)
+    for start in range(0, len(keys), 4):  # four in a row, so that every number fits also on a narrow screen
+        for column, key in zip(st.columns(4), keys[start:start + 4]):
+            column.metric(SHORT_NAMES[key], f"{(one['lag'] - one[f'pred_{key}']).abs().mean():.3f}°")
     st.caption("הטעות הממוצעת (MAE) של כל אחד בהרצה הזו, במעלות. כל אחד מהם אומן בלי ההרצה הזו.")
 
     alarm = alarm_mask((one["lag"] - one[f"pred_{chosen}"]).to_numpy(), threshold)
@@ -885,8 +920,9 @@ def lifecycle_section(info: dict, report: dict) -> None:
         f"| הגרסאות | Python {versions['python']}, scikit-learn {versions['scikit-learn']}, numpy {versions['numpy']}, "
         f"pandas {versions['pandas']}, joblib {versions['joblib']} |"
     )
-    st.caption("המודל רץ בשלושה מקומות, מאותו קובץ: במחשב (`streamlit run app.py`), בדפדפן של מי שפותח את גרסת האינטרנט "
-               "(stlite, בלי שרת), וב-Streamlit Cloud. כרטיס המודל המלא: `docs/m3/model_card.md`.")
+    st.caption("המודל רץ מאותו קובץ בשני מקומות: במחשב (`streamlit run app.py`), ובדפדפן של מי שפותח את גרסת האינטרנט "
+               "(stlite, בלי שרת). אותו קוד מוכן גם ל-Streamlit Community Cloud (מפגש 10): `requirements.txt` נעול לגרסאות, "
+               "ואין בו סודות. כרטיס המודל המלא: `docs/m3/model_card.md`.")
 
     monitor = report["monitor"]
     st.markdown("##### 2. Monitor: התראה כשהזרוע מפגרת יותר ממה שהמודל צופה")
@@ -938,6 +974,198 @@ def lifecycle_section(info: dict, report: dict) -> None:
         "הבדיקות (`pytest`) מוודאות שהמודל החדש עדיין מנצח את קו הבסיס ושהאפליקציה עולה. "
         + ("עקומת הלמידה אומרת שעוד הרצות צפויות לעזור." if still_improving(report) else
            "עקומת הלמידה אומרת שצריך הרצות מסוג חדש, לא עוד מאותו סוג.")
+    )
+    st.info("🆕 **ומה קרה באמת:** בלשונית 'אחרי האימון' המודל פוגש 24 הרצות שבאו אחריו, עד העגלה של דצמבר. שם גם "
+            "התראה איטית, שתופסת drift שההתראה הזו מפספסת, וניסוי של אימון מחדש.")
+
+
+def day(stamp: str) -> str:
+    """A date for people: 2026-12-12T20:51:48 -> 12.12 (strftime's %-d is not on every system, nor in the browser)."""
+    when = pd.Timestamp(stamp)
+    return f"{when.day}.{when.month}"
+
+
+def deg(value: float, fmt: str = ".2f") -> str:
+    """Degrees inside a Hebrew sentence, isolated left to right, so a minus stays on the left of its number."""
+    return f"\u2066{value:{fmt}}°\u2069"
+
+
+def after_section() -> None:
+    if not (AFTER.exists() and AFTER_REPORT.exists()):
+        st.info("הקבצים של ההרצות שאחרי האימון לא נמצאים כאן. הריצו `python scripts/build_new_runs.py` ואחריו "
+                "`python scripts/check_new_runs.py`.")
+        return
+    rows, after = load_after()
+    runs = pd.DataFrame(after["runs"])
+    groups = pd.DataFrame(after["groups"]).set_index("group")
+    names, watch, stand, retrain = after["group_names"], after["watch"], after["stand"], after["retrain"]
+    first, last = day(after["all"]["first"]), day(after["all"]["last"])
+    st.markdown("#### הבחינה האמיתית: ההרצות של Dummy שבאו אחרי האימון")
+    st.markdown(
+        f"המודל אומן על {after['model']['trained_runs']} הרצות מ־10–11.11.2026, ומאז לא השתנה. Dummy המשיך לעבוד: עוד הצגות "
+        "על אותו שולחן, הזרוע הימנית, teleop (אדם מזיז את זרוע ה-leader), ובדצמבר שתי הזרועות על העגלה. כאן "
+        f"{after['all']['runs']} הרצות כאלה של זרוע אחת ({after['all']['minutes']:.0f} דקות, {after['all']['rows']:,} מחזורים, "
+        f"מ־{first} עד {last}). המודל לא ראה אף אחת מהן, והן לא שינו אותו. זה המבחן של מפגש 8: מודל הוא דבר חי. "
+        "האם הוא עדיין מחזיק? איך נדע כשלא? ומה יתקן אותו?"
+    )
+    for column, key in zip(st.columns(len(groups)), groups.index):
+        g = groups.loc[key]
+        column.metric(GROUP_SHORT[key], f"{g['mae_all']:.3f}°", **versus(g["mae_all"] - g["mean_all"]),
+                      help=f"{names[key]}: {int(g['runs'])} הרצות, {g['minutes']:.0f} דקות. MAE של המודל, מול קו הבסיס "
+                           "(הממוצע של y ב־45 ההרצות של האימון).")
+    table = ["| הקבוצה | הרצות | דקות | MAE | כשהכתף זזה | קו הבסיס | הקו הישר | בתוך הטווח | התראה איטית |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for key, g in groups.iterrows():
+        table.append(f"| {names[key]} | {int(g['runs'])} | {g['minutes']:.0f} | **{g['mae_all']:.3f}°** | {g['mae_moving']:.3f}° | "
+                     f"{g['mean_all']:.3f}° | {g['line_all']:.3f}° | {g['in_band']:.0%} | {int(g['runs_drift'])} מתוך {int(g['runs'])} |")
+    st.markdown("\n".join(table))
+    st.caption("קו הבסיס והקו הישר חושבו מ־45 ההרצות של האימון בלבד, כמו ב-baseline.md. בתוך הטווח: כמה מהפיגורים "
+               "נפלו בטווח שסביב החיזוי (באימון: 8 מתוך 10).")
+    desk, right, teleop, cart = (groups.loc[key] for key in ("later", "right", "teleop", "cart"))
+    st.markdown(
+        f"- **על השולחן המודל מחזיק:** בהצגות המאוחרות {desk['mae_all']:.3f}°, גם מהמחשב השני (ה-Lenovo). שתי הצגות טובות "
+        "פחות, ושתיהן הצגות שבהן HANDS (שכבת הבטיחות של Dummy) עצר את הזרוע: R054 ו-R055.\n"
+        f"- **הזרוע הימנית, שהמודל לא ראה אף פעם:** {right['mae_all']:.3f}°. מה שלמד על זרוע אחת עובר לשנייה.\n"
+        f"- **teleop הוא סוג תנועה אחר:** {teleop['mae_all']:.3f}°, עדיין טוב מקו הבסיס ({teleop['mean_all']:.3f}°) ומהקו "
+        "הישר. אדם מזיז את הזרוע במסלולים ובמהירויות שלא היו בהצגה, ובדיקת הקלטים מסמנת את זה: כמעט בכל מחזור של teleop "
+        "יש קלט מחוץ לטווח שהמודל ראה.\n"
+        f"- **על העגלה המודל נכשל:** {cart['mae_all']:.3f}°, **גרוע מקו הבסיס** ({cart['mean_all']:.3f}°). כאן באמת משהו אחר, "
+        "והוא לא נראה בשום קלט של המודל. למטה: מה."
+    )
+    order = runs.sort_values("start", kind="stable")
+    bars = order.assign(label=order["run"] + " · " + order["start"].map(day))
+    base = alt.Chart(bars).encode(y=alt.Y("label:N", sort=None, title=None, axis=alt.Axis(labelOverlap=False, labelLimit=200)))
+    model_bars = base.mark_bar(cornerRadiusEnd=4, height=12, color=PREDICTED).encode(
+        x=alt.X("mae_all:Q", title="MAE, מעלות"),
+        tooltip=[alt.Tooltip("label:N", title="הרצה"), alt.Tooltip("what:N", title="מה היה"),
+                 alt.Tooltip("mae_all:Q", title="המודל", format=".3f"), alt.Tooltip("line_all:Q", title="הקו הישר", format=".3f"),
+                 alt.Tooltip("mean_all:Q", title="קו הבסיס", format=".3f")])
+    line_ticks = base.mark_tick(color=INK, thickness=2, size=16).encode(x="line_all:Q")
+    show(model_bars + line_ticks, 520)
+    st.caption("הטעות של המודל בכל הרצה, לפי הסדר שבו הן רצו (פס), והטעות של הקו הישר באותה הרצה (קו אפור). "
+               "פס שעובר את הקו האפור: שם המודל גרוע מהקו הישר.")
+
+    st.markdown("##### למה העגלה שונה: הצד שממנו הכתף מגיעה")
+    by = {(row["group"], row["side"]): row for row in stand["by_group"]}
+    tall = deg(stand["tall"], "g")
+    lines = ["| הנתונים | הפקודה של הכתף הגיעה | פעמים | בהרצות | כמה הכתף נעצרה לפני הפקודה (חציון) | הכי הרבה |",
+             "|---|---|---|---|---|---|"]
+    where = {"train": "45 ההרצות של האימון", "later": "הצגות אחרי האימון", "right": "הזרוע הימנית", "cart": "העגלה"}
+    for (group, side), row in by.items():
+        lines.append(f"| {where.get(group, group)} | {'מלמטה' if side == 'up' else 'מלמעלה'} | {row['stretches']} | {row['runs']} | "
+                     f"{row['short_median']:.2f}° | {row['short_max']:.2f}° |")
+    came_up = pd.DataFrame(stand["came_up"])
+    train_up = came_up[came_up["group"] == "train"]
+    cart_up = came_up[came_up["group"] == "cart"]
+    st.markdown(
+        f"כל פעם שזרוע עמדה לפחות שנייה עם הפקודה של הכתף על {tall} (הכתף בתנוחה הגבוהה של ההצגה), בדקנו מאיזה צד הפקודה "
+        "הגיעה, וכמה הכתף נעצרה לפני הפקודה (אחרי חצי שנייה של עמידה):"
+    )
+    st.markdown("\n".join(lines))
+    st.markdown(
+        f"**מלמעלה הכתף מגיעה, ומלמטה היא נעצרת לפני הפקודה.** כשהיא עולה, היא מרימה את הזרוע נגד הכובד, והבקר של המנוע "
+        "(בקר P) נעצר כשהכוח שלו שווה למשקל ולחיכוך, לפני היעד. כשהיא יורדת, הכובד עוזר. זו לא תקלה: כך בקר P עובד עם כובד. "
+        f"**באימון** הזרוע הגיעה לעמידה הזו מלמעלה {by[('train', 'down')]['stretches']} פעמים, ומלמטה רק "
+        f"{len(train_up)} פעמים ({', '.join(f'{r.run}: {r.short:.2f}°' for r in train_up.itertuples())}). **על העגלה** היא "
+        f"תמיד עולה אליה מלמטה, ושתי הזרועות נעצרות {cart_up['short'].min():.2f}°–{cart_up['short'].max():.2f}° לפני "
+        "הפקודה, כל הזמן שהן עומדות. 19 הקלטים של המודל מסתכלים רק 0.2 שנייה אחורה, ולכן אחרי רגע של עמידה הם לא יודעים "
+        "מאיזה צד הזרוע הגיעה: המודל חוזה את מה שראה כמעט תמיד, בערך 0.05°. "
+        f"ועוד דבר חדש בעגלה: המרפק והפרק עומדים שם בתנוחה שהמודל לא ראה ({deg(cart_up['elbow'].iat[0], 'g')} ו־"
+        f"{deg(cart_up['wrist'].iat[0], 'g')}, במקום {deg(-12, 'g')} ו־{deg(75, 'g')} בהצגה)."
+    )
+
+    st.markdown("##### שתי התראות: אירוע קצר, ו-drift איטי")
+    cart_runs = runs[runs["group"] == "cart"]
+    after_s = cart_runs["drift_after_s"]
+    shows = runs[runs["group"].isin(["later", "right"])]
+    show_alarms = shows[shows["drift_after_s"].notna()]["run"].tolist()
+    held = watch["held_out_crossed"]
+    st.markdown(
+        f"ההתראה של M3 (פיגור מעל החיזוי ביותר מ־{after['alarm']['threshold']:.2f}° במשך {after['alarm']['cycles']} מחזורים) "
+        f"**לא התריעה על העגלה אף פעם** ({int(cart_runs['alarm_events'].sum())} התראות): שם הטעות קטנה וקבועה, בערך 1.6°, "
+        f"ולא עוברת את {after['alarm']['threshold']:.2f}°. בשביל זה **התראה איטית:** הממוצע של (הפיגור שנמדד פחות החיזוי) "
+        f"ב־{DRIFT_WINDOW:.0f} השניות האחרונות (`features.slow_excess`). "
+        f"**הקו שלה נקבע מעבודה רגילה בלבד, לפני שהסתכלנו על ההרצות החדשות:** בעשר הרצות ההצגה של האימון, בחיזויים של "
+        f"מודלים שלא ראו אותן, הממוצע הזה לא עבר את {max(watch['worst_by_show_run'].values()):.2f}°, ולכן הקו הוא "
+        f"{watch['line']:.2f}°.\n\n"
+        f"**בהרצות החדשות** היא התריעה בכל {len(cart_runs)} ההרצות של העגלה (אחרי {after_s.min():.0f}–{after_s.max():.0f} "
+        f"שניות), בכל {int(groups.loc['teleop', 'runs_drift'])} הרצות ה-teleop, ובהצגות רק ב־{', '.join(show_alarms) or 'אף אחת'} "
+        f"(מתוך {len(shows)}). **בבדיקה הוגנת**, כשהקו שמשגיח על כל הצגה של האימון נקבע מתשע האחרות בלבד, הקו עבר רק "
+        f"ב-{', '.join(held) or 'אף אחת'}: ההצגה שבה הזרוע עלתה לתנוחה הגבוהה מלמטה, אותו דבר כמו בעגלה."
+    )
+    st.caption("ההתראות רק מראות. הן לא עוצרות את הזרוע ולא משנות כלום ב-Dummy.")
+
+    labels = {r["run"]: f"{r['run']} · {GROUP_SHORT[r['group']]} · {day(r['start'])}"
+              for r in order.to_dict("records")}
+    choices = list(labels)
+    pick = st.selectbox("הרצה שבאה אחרי האימון", choices, index=choices.index("12.12 left") if "12.12 left" in choices else 0,
+                        format_func=labels.get)
+    one = rows[rows["run"] == pick]
+    r = runs.set_index("run").loc[pick]
+    a, b, c, d = st.columns(4)
+    a.metric("MAE של המודל", f"{r['mae_all']:.3f}°", **versus(r["mae_all"] - r["mean_all"]))
+    b.metric("הקו הישר", f"{r['line_all']:.3f}°")
+    c.metric("בתוך הטווח", f"{r['in_band']:.0%}")
+    d.metric("ההתראה האיטית, הכי גבוה", f"{r['slow_max']:.2f}°" if pd.notna(r["slow_max"]) else "—",
+             help=f"הקו: {watch['line']:.2f}°.")
+    st.caption(f"{r['what']}. מחשב: {r['computer']}.")
+    fixed = pick.startswith("12.12") and st.checkbox("הראו גם את המודל המתוקן (קלט 20 ועוד ההרצה של 8.12)", value=True)
+    every = max(1, len(one) // 4000)
+    drawn = one.iloc[::every]
+    data = pd.DataFrame({"x": drawn["t"] - one["t"].iat[0], "lag": drawn["lag"], "pred": drawn["pred"],
+                         "low": drawn["band_low"], "high": drawn["band_high"]})
+    shown_lines = {"lag": ("פיגור שנמדד", MEASURED), "pred": ("המודל של M3", PREDICTED)}
+    if fixed:
+        data["fixed"] = drawn["pred_fixed"].to_numpy()
+        shown_lines["fixed"] = ("המודל המתוקן", COMMAND)
+    x = (one["t"] - one["t"].iat[0]).to_numpy()
+    show(lines_chart(data, "שניות מתחילת ההרצה", "פיגור, מעלות", shown_lines, band=True,
+                     alarms=stripes(one["alarm"].to_numpy(), x)), 280)
+    slow = pd.DataFrame({"x": x[::every], "slow": one["slow"].to_numpy()[::every]}).dropna()
+    watch_layers = []
+    drift_on = stripes(one["drift"].to_numpy(), x)
+    if len(drift_on):
+        watch_layers.append(alt.Chart(drift_on).mark_rect(color=ALARM, opacity=0.2).encode(
+            x=alt.X("start:Q", title="שניות מתחילת ההרצה"), x2="end:Q"))
+    watch_layers.append(alt.Chart(pd.DataFrame({"y": [watch["line"], -watch["line"]]})).mark_rule(
+        color=QUIET, strokeDash=[6, 4]).encode(y="y:Q"))
+    watch_layers.append(alt.Chart(slow).mark_line(color=MEASURED, strokeWidth=2).encode(
+        x=alt.X("x:Q", title="שניות מתחילת ההרצה"),
+        y=alt.Y("slow:Q", title=f"ממוצע {DRIFT_WINDOW:.0f} שניות, מעלות"),
+        tooltip=[alt.Tooltip("x:Q", title="שניות", format=".1f"), alt.Tooltip("slow:Q", title="ממוצע", format=".2f")]))
+    show(alt.layer(*watch_layers), 200)
+    if one["drift"].any():
+        st.warning(f"📉 **ההתראה האיטית התריעה בהרצה הזו אחרי {r['drift_after_s']:.0f} שניות:** במשך {DRIFT_WINDOW:.0f} שניות "
+                   f"הזרוע פיגרה בממוצע יותר מ־{watch['line']:.2f}° מעבר למה שהמודל צפה. זה drift: הזרוע, או מה שעושים "
+                   "איתה, כבר לא מה שהמודל למד.")
+    else:
+        st.success(f"✅ **ההתראה האיטית לא התריעה בהרצה הזו:** הממוצע של {DRIFT_WINDOW:.0f} שניות נשאר בין הקווים המקווקווים.")
+    st.caption("למעלה: הפיגור שנמדד, החיזוי והטווח סביבו, ופס אדום איפה שההתראה של M3 הייתה מתריעה. למטה: ההתראה האיטית, "
+               "והקווים המקווקווים הם הקו שלה. פס אדום: היא מתריעה.")
+
+    st.markdown("##### מה יתקן את זה: אימון מחדש, ובדיקה על מה שלא נלמד")
+    tests = retrain["tests"]
+    header = "| המודל | קלטים | " + " | ".join(f"{tests[t]}: MAE / כשהכתף זזה" for t in tests) + " |"
+    lines = [header, "|---|---|" + "---|" * len(tests)]
+    for row in retrain["rows"]:
+        cells = " | ".join(f"{row[f'{t}_all']:.3f}° / {row[f'{t}_moving']:.3f}°" for t in tests)
+        lines.append(f"| {row['name']} | {row['inputs']} | {cells} |")
+    st.markdown("\n".join(lines))
+    rt = {row["key"]: row for row in retrain["rows"]}
+    st.markdown(
+        f"כל המודלים כאן הם אותו Pipeline ואותה הגדרה של M3. הם נבדקו רק על מה שלא למדו: ההרצה השנייה על העגלה (12.12), "
+        "ההצגות על השולחן אחרי האימון, ו-teleop.\n"
+        f"- **לאמן מחדש עם ההרצה של 8.12, באותם 19 קלטים:** על 12.12 הטעות ירדה מ־{rt['frozen']['cart_all']:.2f}° ל־"
+        f"{rt['cart']['cart_all']:.2f}°, וכשההרצה החדשה שוקלת כמו כל 45 ההרצות יחד ('משקל גדול לנתונים החדשים', מפגש 8) ל־"
+        f"{rt['cart_weighted']['cart_all']:.2f}°. אבל על השולחן היא עלתה ({rt['frozen']['desk_all']:.3f}° ל־"
+        f"{rt['cart']['desk_all']:.3f}°–{rt['cart_weighted']['desk_all']:.3f}°): אותם קלטים בדיוק צריכים לתת שתי תשובות, "
+        "והמודל מתפשר ביניהן.\n"
+        f"- **קלט אחד נוסף: מאיזה צד הפקודה של הכתף הגיעה** (עדיין רק מהפקודות). בלי אף הרצה חדשה, רק מאותן 45 הרצות, "
+        f"הטעות על העגלה ירדה ל־{rt['side']['cart_all']:.2f}°. ועם ההרצה של 8.12 היא ירדה ל־**{rt['side_cart']['cart_all']:.2f}°**, "
+        f"והשולחן נשאר קרוב ({rt['side_cart']['desk_all']:.3f}°; כשהכתף זזה על השולחן {rt['side_cart']['desk_moving']:.2f}° "
+        f"במקום {rt['frozen']['desk_moving']:.2f}°).\n"
+        "- **מה נשאר פתוח:** המודל שבאפליקציה נשאר המודל של M3, כמו שהוגש. להחליף אותו במודל של 20 קלטים זו החלטה של "
+        "הצוות, כי זה משנה את הווקטור שהמודל מקבל: כל מקום שבונה את הקלטים צריך לבנות גם את הקלט החדש."
     )
 
 
