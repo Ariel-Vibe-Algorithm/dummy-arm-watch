@@ -6,7 +6,7 @@ Every input is known before the move runs: the commands of the 6 joints and how 
 Never an input (leakage, m2_eda.ipynb): the measured position, the load and the current, the lags of
 the joints, the name of the run or of the test, and the time.
 Also here, so the app and the scripts agree on them: the range around a prediction (predict_band), the alarm of
-the monitor (alarm_mask), and which moves lift the arm against gravity (lifting).
+the monitor (alarm_mask), the slow watch for drift (slow_excess), and which moves lift the arm against gravity (lifting).
 """
 
 import numpy as np
@@ -21,6 +21,7 @@ CYCLE = 1 / 30  # seconds from one control cycle to the next: the arm runs 30 cy
 # rounded to the millisecond, so a gap reads 0.033 s or 0.034 s, and on average exactly 1/30 (tests/test_features.py)
 UPRIGHT = -14.0  # degrees: the shoulder's command at which the upper arm points straight up (the SO-101's URDF,
 # as in ~/Dummy/tests/soft_arm.py: at 0 the upper arm leans 14 degrees forward of upright)
+DRIFT_WINDOW = 10.0  # seconds: the slow watch averages the model's error over the last 10 s of a run (slow_excess)
 ALARM_CYCLES = 5  # the monitor: one cycle above the line is noise, five in a row (a sixth of a second) is the arm
 FEATURES = (
     [f"{j}_cmd" for j in JOINTS]  # the pose: where each joint is told to be
@@ -107,6 +108,21 @@ def alarm_mask(excess: np.ndarray, threshold: float, cycles: int = ALARM_CYCLES)
         if end - start >= cycles:
             on[start:end] = True
     return on
+
+
+def slow_excess(t: np.ndarray, excess: np.ndarray, window: float = DRIFT_WINDOW) -> np.ndarray:
+    """The slow watch, for one run in time order: the mean of the excess (measured lag minus predicted) over the last
+    `window` seconds, cycle by cycle (the cycles of (t - window, t]). NaN until the run has gone `window` seconds.
+
+    The alarm (alarm_mask) catches a short event: the arm stuck for a sixth of a second. This catches what the alarm
+    cannot: a small error that never goes away, such as an arm that stands 1.5 degrees short of its command for
+    minutes. That is drift: the arm, or the way it is used, is no longer what the model learned from."""
+    t, excess = np.asarray(t, dtype=float), np.asarray(excess, dtype=float)
+    total = np.r_[0.0, np.cumsum(excess)]
+    first = np.searchsorted(t, t - window, side="right")  # the first cycle inside the window
+    mean = (total[1:] - total[first]) / (np.arange(1, len(t) + 1) - first)
+    mean[t - t[0] < window] = np.nan
+    return mean
 
 
 def lifting(command: np.ndarray, speed: np.ndarray) -> np.ndarray:

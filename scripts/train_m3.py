@@ -1,4 +1,4 @@
-"""M3: three algorithms, each in an sklearn Pipeline, tuned fairly and compared on the same split as the baseline;
+"""M3: five algorithms, each in an sklearn Pipeline, tuned fairly and compared on the same split as the baseline;
 the chosen one saved with joblib, with a range around its prediction.
 
 y = shoulder_lift_lag (degrees), from the commands only (the inputs are built in features.py).
@@ -23,7 +23,7 @@ The range: made of the chosen model's own errors (measured minus predicted) on t
 
 Run from the repo root:  .venv/bin/python scripts/train_m3.py   (5 to 10 minutes: the search uses every core)
 Writes:
-  models/m3_comparison.csv             the comparison table: the baselines and the 3 algorithms
+  models/m3_comparison.csv             the comparison table: the baselines and the 5 algorithms
   data/m3_predictions.parquet          for the app: every row, as predicted by models that never saw its run
   models/shoulder_lift_m3.joblib       the chosen Pipeline, trained on all 45 runs. In git: the app loads it.
   models/shoulder_lift_m3_band.json    the range: the table of the errors, 9 groups, from all 45 runs. In git too.
@@ -46,13 +46,14 @@ import numpy as np
 import pandas as pd
 import sklearn
 from sklearn.base import clone
-from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.metrics import make_scorer
 from sklearn.model_selection import GridSearchCV, GroupKFold
 from sklearn.neighbors import KNeighborsRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.tree import DecisionTreeRegressor
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))  # features.py is in the repo root, next to app.py
@@ -66,8 +67,10 @@ BAND = ROOT / "models" / f"{JOINT}_m3_band.json"
 INFO = ROOT / "models" / "m3_model_info.json"
 
 TREES = {"max_iter": 300, "early_stopping": False, "random_state": 0}  # always 300 rounds, and no randomness
-# The three algorithms, from three families: a line, the nearest neighbours, and trees. Each is a Pipeline: first the
-# scaler (fitted on the train runs only), then the model. Each has the same chance: a few settings to choose from.
+# The five algorithms, from three families: a line, the nearest neighbours, and trees (one tree, a forest of trees
+# that vote, and trees in boosting, each one fixing the errors of those before it: the three the lecturer named in
+# meeting 8). Each is a Pipeline: first the scaler (fitted on the train runs only), then the model. Each has the same
+# chance: a few settings to choose from.
 ALGORITHMS = {
     "ridge": (
         "רגרסיה ליניארית (Ridge)",
@@ -79,6 +82,19 @@ ALGORITHMS = {
         Pipeline([("scale", StandardScaler()), ("model", KNeighborsRegressor())]),
         {"model__n_neighbors": [5, 10, 20, 50]},
     ),
+    "tree": (
+        "עץ החלטה (Decision Tree)",
+        Pipeline([("scale", StandardScaler()), ("model", DecisionTreeRegressor(random_state=0))]),
+        {"model__min_samples_leaf": [5, 20, 50, 100]},
+    ),
+    "forest": (
+        "יער אקראי (Random Forest)",
+        # 100 trees, each on a bootstrap of the rows and half of the inputs at every split. One core each inside the
+        # search, which already runs the settings side by side; the refits below use every core (same trees).
+        Pipeline([("scale", StandardScaler()),
+                  ("model", RandomForestRegressor(n_estimators=100, max_features=0.5, random_state=0, n_jobs=1))]),
+        {"model__min_samples_leaf": [5, 20]},
+    ),
     "hgb": (
         "עצים בבוסטינג (HistGradientBoosting)",
         Pipeline([("scale", StandardScaler()), ("model", HistGradientBoostingRegressor(**TREES))]),
@@ -87,7 +103,8 @@ ALGORITHMS = {
 }
 BASELINES = {"mean": "קו הבסיס: הממוצע של y", "line": "קו ישר על מהירות הפקודה"}
 SHORT = {"model__alpha": "alpha", "model__n_neighbors": "k", "model__learning_rate": "learning_rate",
-         "model__max_leaf_nodes": "leaves"}
+         "model__max_leaf_nodes": "leaves", "model__min_samples_leaf": "min_leaf"}
+FAST = {"forest": {"model__n_jobs": -1}}  # for a refit outside the search: every core, and exactly the same trees
 TARGET = 0.8  # the range should hold 8 lags in 10 of the runs the model never saw
 EDGES = [0.05, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0]  # degrees: the predictions in 9 groups by size, for the range
 LEVELS = [round(0.80 + 0.01 * i, 2) for i in range(16)]  # the share of the errors the range may span: 80% to 95%
@@ -201,7 +218,7 @@ def main() -> None:
             # The setting is chosen inside the train runs only (4 folds of them), then the model learns all of them.
             params = search(key, X.iloc[train], y[train], groups.iloc[train], folds=4).best_params_
             picked[key].append(params)
-            model = clone(pipeline).set_params(**params).fit(X.iloc[train], y[train])
+            model = clone(pipeline).set_params(**params, **FAST.get(key, {})).fit(X.iloc[train], y[train])
             pred = predict_lag(model, df.iloc[test])
             out_of_fold[key][test] = pred
             scores[key].append(metrics(y[test], pred, moving[test]))
@@ -231,7 +248,7 @@ def main() -> None:
             for p, s in zip(found.cv_results_["params"], found.cv_results_["mean_test_score"])
         ]
         start = time.perf_counter()
-        final[key] = clone(pipeline).set_params(**params).fit(X, y)
+        final[key] = clone(pipeline).set_params(**params, **FAST.get(key, {})).fit(X, y)
         table.loc[key, "fit_seconds"] = time.perf_counter() - start
         table.loc[key, "setting"] = setting(params)
         table.loc[key, "folds_same_setting"] = sum(p == params for p in picked[key])

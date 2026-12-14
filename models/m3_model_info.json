@@ -62,6 +62,34 @@
     "mae": 0.11981160622033496
    }
   ],
+  "tree": [
+   {
+    "setting": "min_leaf=5",
+    "mae": 0.0863311834191641
+   },
+   {
+    "setting": "min_leaf=20",
+    "mae": 0.08685898593067069
+   },
+   {
+    "setting": "min_leaf=50",
+    "mae": 0.09324687716211018
+   },
+   {
+    "setting": "min_leaf=100",
+    "mae": 0.0957267774834906
+   }
+  ],
+  "forest": [
+   {
+    "setting": "min_leaf=5",
+    "mae": 0.07799978682030442
+   },
+   {
+    "setting": "min_leaf=20",
+    "mae": 0.08142511379866145
+   }
+  ],
   "hgb": [
    {
     "setting": "learning_rate=0.05, leaves=31",
@@ -1161,6 +1189,6 @@
   "pandas": "3.1.0",
   "joblib": "1.6.0"
  },
- "trained_on": "2026-12-09",
- "train_seconds": 140
+ "trained_on": "2026-12-14",
+ "train_seconds": 194
 }

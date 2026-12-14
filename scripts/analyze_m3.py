@@ -43,7 +43,7 @@ MODEL = ROOT / "models" / f"{JOINT}_m3.joblib"
 INFO = ROOT / "models" / "m3_model_info.json"
 OUT = ROOT / "models" / "m3_analysis.json"
 
-KEYS = ["mean", "line", "ridge", "knn", "hgb"]  # the columns pred_<key> of the predictions
+KEYS = ["mean", "line", "ridge", "knn", "tree", "forest", "hgb"]  # the columns pred_<key> of the predictions
 GROUPS = {  # the inputs, in groups that mean something on the arm (every one of the 19 is in exactly one group)
     "המהירות של הכתף עכשיו": [f"{JOINT}_speed", f"{JOINT}_speed_abs"],
     "כמה הכתף זזה במחזורים האחרונים": [f"{JOINT}_move{n}{s}" for n in MOVES for s in ("", "_abs")],
