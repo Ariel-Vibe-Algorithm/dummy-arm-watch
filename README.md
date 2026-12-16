@@ -6,9 +6,10 @@
 
 ## קישורים
 
-- **עמוד ההגשה של M3 (עמוד אחד):** https://ariel-vibe-algorithm.github.io/dummy-arm-watch/ . הטבלה של חמשת המודלים מול ה-baseline והכלל הפשוט, עם שתי הטעויות (הערכת חסר והערכת יתר), הבחירה ולמה, 30 שורות אקראיות מה-test, וההסבר: ה-30 מול המספר על כל ה-test. הקובץ: [`docs/index.html`](docs/index.html), ש-[`scripts/m3_page.py`](scripts/m3_page.py) כותב מהחיזויים
+- **עמוד ההגשה של M3 (עמוד אחד):** https://ariel-vibe-algorithm.github.io/dummy-arm-watch/ . הטבלה של חמשת המודלים מול ה-baseline והכלל הפשוט, עם שתי הטעויות (הערכת חסר והערכת יתר), הבחירה ולמה, 30 שורות אקראיות מה-test, וההסבר: ה-30 מול המספר על כל ה-test. הקובץ: [`docs/index.html`](docs/index.html), ש-[`scripts/m3_page_v2.py`](scripts/m3_page_v2.py) כותב מהחיזויים
 - **M3, המודל בתוך האפליקציה:** הלשונית "M3: המודל" ב-[`app.py`](app.py). המודל: [`models/shoulder_lift_m3.joblib`](models/shoulder_lift_m3.joblib). האימון וההשוואה: [`scripts/train_m3.py`](scripts/train_m3.py), והטבלה: [`models/m3_comparison.csv`](models/m3_comparison.csv). כרטיס המודל: [`docs/m3/model_card.md`](docs/m3/model_card.md). הדמו: [`docs/pitch-m3.md`](docs/pitch-m3.md). פירוט בסעיף M3
 - **קו הבסיס:** [`baseline.md`](baseline.md)
+- **המחברת של M3:** [`m3_models.ipynb`](m3_models.ipynb). מתעדת את העבודה: הנתונים והקלטים, החלוקה ל-train ו-test לפי הרצה, שני baselines וחמישה מודלים בטבלה אחת על ה-test, 30 שורות אקראיות (מה היה, מה המודל אמר, והאם צדק), ובדיקה כנה של התאמת יתר ודליפה. בסוף היא בודקת שהמספרים שלה זהים לאלה של העמוד ושל האפליקציה. רצה מההתחלה עד הסוף (Restart and Run All), בכ־3.5 דקות
 - **מחברת ה-EDA של M2:** [`m2_eda.ipynb`](m2_eda.ipynb). ארבע השאלות (סוגי העמודות, איכות, התפלגויות, קורלציה ודליפה), עם מסקנה מתחת לכל גרף, ובסוף קו הבסיס. רצה מההתחלה עד הסוף (Restart and Run All)
 - **הדשבורד של M2:** רץ מקומית עם `streamlit run app.py` (ההוראות ב["איך מריצים"](#איך-מריצים)). הקוד: [`app.py`](app.py). צילום מסך: בסעיף M2
 - **הנתונים הנקיים:** [`data/dummy_arm_clean.parquet`](data/dummy_arm_clean.parquet) ([הורדה ישירה](https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch/raw/main/data/dummy_arm_clean.parquet), ‏1.4 מגה-בייט), ומה תוקן בהם: [`data/dummy_arm_clean_log.csv`](data/dummy_arm_clean_log.csv)
@@ -106,7 +107,7 @@
 |---|---|---|
 | מוצר | הבעיה, כרטיס המודל, הדמו של 3 דקות, ומה נשאר להחליט (איזו טעות יקרה יותר; האם לעבור למודל של 20 קלטים) | [`docs/m3/model_card.md`](docs/m3/model_card.md), [`docs/pitch-m3.md`](docs/pitch-m3.md), [`baseline.md`](baseline.md) |
 | נתונים | הנתונים הנקיים של M2, ההרצות שאחרי האימון (אותו ניקוי, נבדק מול האימון), ותיאור של כל עמודה | [`data/README.md`](data/README.md), [`scripts/clean_data.py`](scripts/clean_data.py), [`scripts/build_new_runs.py`](scripts/build_new_runs.py) |
-| קוד | הקלטים, האימון וההשוואה, הבדיקות של עד כמה הוא מחזיק, הבדיקה על ההרצות החדשות, הבדיקות האוטומטיות ו-CI | [`features.py`](features.py), [`scripts/train_m3.py`](scripts/train_m3.py), [`scripts/analyze_m3.py`](scripts/analyze_m3.py), [`scripts/check_new_runs.py`](scripts/check_new_runs.py), [`tests/`](tests/) |
+| קוד | המחברת של M3, שרצה מההתחלה עד הסוף; הקלטים, האימון וההשוואה, הבדיקות של עד כמה הוא מחזיק, הבדיקה על ההרצות החדשות, הבדיקות האוטומטיות ו-CI | [`m3_models.ipynb`](m3_models.ipynb), [`features.py`](features.py), [`scripts/train_m3.py`](scripts/train_m3.py), [`scripts/analyze_m3.py`](scripts/analyze_m3.py), [`scripts/check_new_runs.py`](scripts/check_new_runs.py), [`tests/`](tests/) |
 | UX | הלשונית של M3: מתכננים תנועה, ההשוואה, בדיקה על הרצה, מה המודל למד, ניטור, ואחרי האימון. עברית מימין לשמאל, ומספר שלילי ששומר על המינוס שלו | [`app.py`](app.py) |
 
 ### Streamlit Community Cloud (מפגש 10)
@@ -304,6 +305,8 @@ pip install -r requirements.txt -r requirements-notebook.txt
 ```
 
 פותחים את `m2_eda.ipynb` ב-VS Code (עם התוסף Jupyter), בוחרים את ה-kernel של ‎`.venv`, ולוחצים Restart, ואז Run All. היא רצה בכמה שניות. **נבדק בסביבה נקייה ב־2.12.2026:** venv חדש עם Python 3.12, שתי רשימות החבילות מאפס, והמחברת רצה מההתחלה עד הסוף בלי שגיאות.
+
+**המחברת של M3** (`m3_models.ipynb`), באותה סביבה ועם אותן חבילות: פותחים אותה ב-VS Code, בוחרים את ה-kernel של ‎`.venv`, ולוחצים Restart, ואז Run All. היא רצה בכ־3.5 דקות, כי היא מאמנת את כל המודלים מחדש, והיא לא כותבת אף קובץ. **נבדק בסביבה נקייה ב־16.12.2026:** venv חדש עם Python 3.12.14 ושתי רשימות החבילות בלבד (`requirements.txt` ו-`requirements-notebook.txt`): המחברת רצה מההתחלה עד הסוף בלי שגיאות, והחיזויים שלה והמודל שהיא מאמנת זהים עד הספרה האחרונה לאלה ש-`scripts/train_m3.py` שמר.
 
 לבנות מחדש את הנתונים הנקיים מהקבצים הגולמיים (כמה שניות): `python scripts/clean_data.py`. הוא כותב את `data/dummy_arm_clean.parquet` ואת `data/dummy_arm_clean_log.csv`.
 את צילום המסך של הדשבורד (`docs/m2/dashboard.png`) מצלם `node scripts/dashboard_shot.mjs`, כשהדשבורד רץ. ואת זה של M3 (`docs/m3/model_tab.png`): `node scripts/dashboard_shot.mjs http://localhost:8501 1900 M3 docs/m3/model_tab.png`.
