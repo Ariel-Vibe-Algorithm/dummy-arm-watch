@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dummy Arm Watch · M3: מודל שחוזה את הפיגור של הכתף</title>
+<meta name="description" content="M3 של איתן ג'וסף בקורס וייב קודינג עם קלוד: השוואת מודלים, הבחירה, 30 שורות מה-test וההסבר.">
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--surface:#ffffff;--ink:#191919;--ink-2:#666666;--grid:#e7e7e7;--axis:#c2c2c2;
+--border:rgba(11,11,11,.10);--accent:#f2a600;--chosen:#fff4d1;--big:#fde4d6;--link:#1b64be;--bar:#257de0;--bar-out:#84b9f3}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink-2:#9c9c9c;
+--grid:#303030;--axis:#474747;--border:rgba(255,255,255,.10);--accent:#d28e05;--chosen:#3a2f0b;--big:#4a2414;--link:#6aabf1;
+--bar:#338ced;--bar-out:#1757ac}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.65 system-ui,-apple-system,"Segoe UI","Noto Sans Hebrew","Arial Hebrew",Arial,sans-serif}
+main{max-width:960px;margin:0 auto;padding:28px 18px 48px}
+a{color:var(--link)}
+header .eyebrow{color:var(--ink-2);font-size:14px;margin:0}
+h1{font-size:30px;line-height:1.25;margin:6px 0 10px}
+h2{font-size:21px;line-height:1.35;margin:0 0 10px;display:flex;gap:10px;align-items:baseline}
+h2 .n{flex:none;display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--ink);color:var(--surface);font-size:16px}
+.lead{font-size:17px}
+.links{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;padding:0;list-style:none}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0 6px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+.tile .v{font-size:32px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.tile .l{color:var(--ink-2);font-size:14px}
+.tile.main{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+section{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px 22px 18px;margin:18px 0}
+.box{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 22px;margin:18px 0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:8px 0}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--grid);text-align:right;vertical-align:top;unicode-bidi:plaintext}
+thead th{color:var(--ink-2);font-weight:600;font-size:13.5px;border-bottom:1px solid var(--axis);white-space:nowrap}
+tbody th{font-weight:500}
+td.num,td bdi{font-variant-numeric:tabular-nums;white-space:nowrap}
+td.setting{color:var(--ink-2);font-size:13.5px}
+tr.chosen{background:var(--chosen)}
+tr.chosen th{font-weight:700}
+tr.base th,tr.base td{color:var(--ink-2)}
+tr.big{background:var(--big)}
+.star{font-size:13px;font-weight:700;white-space:nowrap}
+.way{color:var(--ink-2);font-size:13px}
+.tag{display:inline-block;font-size:12px;font-weight:700;border:1px solid currentColor;border-radius:6px;padding:0 5px;margin-inline-start:4px}
+table.small{width:auto;min-width:min(100%,520px)}
+.defs{margin:14px 0 4px;display:grid;gap:8px}
+.defs div{display:grid;grid-template-columns:170px 1fr;gap:12px}
+.defs dt{font-weight:700}.defs dd{margin:0}
+.note{color:var(--ink-2);font-size:14px;margin:8px 0 0}
+.reasons{padding-inline-start:20px;margin:8px 0}
+.reasons li{margin:6px 0}
+figure.chart{margin:18px 0 6px;position:relative}
+figure.chart svg{width:100%;height:auto;display:block}
+.grid{stroke:var(--grid);stroke-width:1}
+.axis{stroke:var(--axis);stroke-width:1}
+.tick{fill:var(--ink-2);font-size:12px;font-variant-numeric:tabular-nums}
+.title{fill:var(--ink-2);font-size:12.5px}
+.bar{fill:var(--bar);outline:none}.bar.out{fill:var(--bar-out)}
+.bar:hover,.bar:focus{opacity:.7}
+.ref{stroke:var(--ink-2);stroke-width:1.5;stroke-dasharray:6 4}
+.ref-label{fill:var(--ink);font-size:12.5px;font-weight:600}
+.dot{fill:var(--ink);stroke:var(--surface);stroke-width:2}
+figcaption{color:var(--ink-2);font-size:14px;margin-top:6px}
+.key{white-space:nowrap}
+.key i{display:inline-block;vertical-align:middle;margin-inline-end:5px}
+.k-in{width:12px;height:12px;border-radius:3px;background:var(--bar)}
+.k-ref{width:18px;border-top:2px dashed var(--ink-2)}
+.k-dot{width:10px;height:10px;border-radius:50%;background:var(--ink)}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--surface);font-size:13px;padding:5px 9px;border-radius:7px;white-space:nowrap;transform:translate(-50%,-110%)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--link)}
+footer{color:var(--ink-2);font-size:13.5px;margin-top:26px}
+footer code,.box code{font-size:13px}
+@media (max-width:640px){h1{font-size:24px}.tiles{grid-template-columns:1fr}.tile .v{font-size:28px}
+section,.box{padding:16px 14px}.defs div{grid-template-columns:1fr;gap:0}th,td{padding:6px 7px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <p class="eyebrow">וייב קודינג עם קלוד · אוניברסיטת אריאל · אבן דרך M3 · איתן ג'וסף (לבד, כל התפקידים)</p>
+  <h1><bdi dir="ltr">Dummy Arm Watch</bdi>: מודל שחוזה בכמה מעלות הכתף של הזרוע תפגר</h1>
+  <p class="lead">הכתף של הזרוע של Dummy מגיעה למקום קצת אחרי הפקודה. המודל מקבל רק את הפקודות (19 קלטים, ידועים עוד לפני שהזרוע זזה), וחוזה בכמה מעלות היא תפגר, 30 פעמים בשנייה.</p>
+  <ul class="links">
+    <li><a href="https://dummy-arm-watch.vercel.app/app/">האפליקציה</a></li>
+    <li><a href="https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch">הקוד ב-GitHub</a></li>
+    <li><a href="https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch/blob/main/docs/m3/model_card.md">כרטיס המודל</a></li>
+  </ul>
+  <div class="tiles">
+    <div class="tile main"><div class="v">0.071°</div><div class="l">הטעות הממוצעת של המודל שבחרתי</div></div>
+    <div class="tile"><div class="v">0.495°</div><div class="l">ה-baseline: לחזות תמיד את הממוצע</div></div>
+    <div class="tile"><div class="v">0.195°</div><div class="l">הכלל הפשוט: קו ישר על מהירות הפקודה</div></div>
+  </div>
+</header>
+
+<div class="box">
+  <strong>מה זה ה-test כאן.</strong> יש 89,587 שורות מ-45 הרצות של הזרוע. חילקתי את ההרצות ל-5 קבוצות. בכל פעם המודל למד מ-4 קבוצות, ונבדק על החמישית, שאת ההרצות שלה לא ראה. כך כל שורה קיבלה חיזוי ממודל שלא ראה את ההרצה שלה, וכל השורות יחד הן ה-test. החלוקה היא לפי הרצה ולא לפי שורה, כי שורות סמוכות באותה הרצה כמעט זהות: מודל שראה אחת מהן "מכיר" את השנייה.
+</div>
+
+<section id="table">
+  <h2><span class="n">1</span> ההשוואה: חמישה מודלים מול ה-baseline והכלל הפשוט</h2>
+  <p>כל המספרים על ה-test. מודגש: הטוב ביותר מבין חמשת המודלים בכל עמודה.</p>
+  <div class="scroll"><table class="compare">
+    <thead><tr>
+      <th scope="col">המודל</th><th scope="col">ההגדרה</th>
+      <th scope="col">הטעות הממוצעת (MAE)</th><th scope="col">כשהכתף זזה</th>
+      <th scope="col">הערכת חסר</th><th scope="col">הערכת יתר</th>
+    </tr></thead>
+    <tbody>
+      <tr class="base"><th scope="row">קו הבסיס (baseline): תמיד הממוצע</th><td class="setting"></td><td class="num">0.495°</td><td class="num">1.346°</td><td class="num">15.4%</td><td class="num">0.0%</td></tr><tr class="base"><th scope="row">הכלל הפשוט: קו ישר על מהירות הפקודה</th><td class="setting"></td><td class="num">0.195°</td><td class="num">0.635°</td><td class="num">8.6%</td><td class="num">3.5%</td></tr><tr><th scope="row">רגרסיה ליניארית (Ridge)</th><td class="setting"><bdi dir="ltr">alpha=10</bdi></td><td class="num">0.166°</td><td class="num">0.482°</td><td class="num">6.6%</td><td class="num">3.1%</td></tr><tr><th scope="row">השכנים הקרובים (KNN)</th><td class="setting"><bdi dir="ltr">k=50</bdi></td><td class="num">0.120°</td><td class="num">0.168°</td><td class="num">1.8%</td><td class="num">7.4%</td></tr><tr><th scope="row">עץ החלטה (Decision Tree)</th><td class="setting"><bdi dir="ltr">min_leaf=5</bdi></td><td class="num">0.092°</td><td class="num">0.202°</td><td class="num">2.0%</td><td class="num">2.1%</td></tr><tr><th scope="row">יער אקראי (Random Forest)</th><td class="setting"><bdi dir="ltr">min_leaf=5</bdi></td><td class="num">0.078°</td><td class="num"><strong>0.149°</strong></td><td class="num">1.5%</td><td class="num">1.5%</td></tr><tr class="chosen"><th scope="row"><span class="star" aria-label="המודל שנבחר">⭐ נבחר</span> עצים בבוסטינג (HistGradientBoosting)</th><td class="setting"><bdi dir="ltr">learning_rate=0.05, leaves=63</bdi></td><td class="num"><strong>0.071°</strong></td><td class="num">0.156°</td><td class="num"><strong>1.4%</strong></td><td class="num"><strong>1.0%</strong></td></tr>
+    </tbody>
+  </table></div>
+  <dl class="defs">
+    <div><dt>הטעות הממוצעת (MAE)</dt><dd>בכמה מעלות החיזוי רחוק מהפיגור שנמדד, בממוצע. הממוצע של 5 הקבוצות, בדיוק כמו ב-<a href="https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch/blob/main/baseline.md"><bdi dir="ltr">baseline.md</bdi></a>. "כשהכתף זזה": רק השורות שבהן הפקודה זזה לפחות 1° בשנייה (17.1% מהשורות).</dd></div>
+    <div><dt>הערכת חסר</dt><dd>המודל אמר פחות פיגור ממה שהיה, ביותר מ-0.5°. הזרוע מפגרת יותר מהצפוי, ועלולה לפגוע במשהו בלי שמישהו מצפה לזה.</dd></div>
+    <div><dt>הערכת יתר</dt><dd>המודל אמר יותר פיגור ממה שהיה, ביותר מ-0.5°. מאטים בלי צורך, וההתראה עלולה לקפוץ סתם.</dd></div>
+  </dl>
+  <p class="note">שתי הטעויות הן באחוזים מכל 89,587 השורות של ה-test. ה-baseline אף פעם לא אומר יותר מדי: הוא תמיד אומר אותו מספר קטן, ולכן כל הטעויות הגדולות שלו הן הערכת חסר.</p>
+</section>
+
+<section id="choice">
+  <h2><span class="n">2</span> המודל שבחרתי: עצים בבוסטינג (HistGradientBoosting)</h2>
+  <p class="lead">הכלל לבחירה נקבע לפני שראיתי את התוצאות: <strong>הטעות הממוצעת הקטנה ביותר, בתנאי שהמודל מנצח גם את הכלל הפשוט כשהכתף זזה.</strong></p>
+  <ul class="reasons">
+    <li><strong>הטעות הקטנה ביותר:</strong> 0.071°, בערך פי 7 פחות מה-baseline (0.495°), ובערך פי 2.7 פחות מהכלל הפשוט (0.195°).</li>
+    <li><strong>מנצח את הכלל הפשוט גם כשהכתף זזה:</strong> 0.156° מול 0.635°. הכלל הפשוט לא ניצח אף אחד מהמודלים, ולכן מגישים מודל ולא את הכלל.</li>
+    <li><strong>הכי מעט משתי הטעויות.</strong> מבין חמשת המודלים, הוא טועה הכי מעט גם בהערכת חסר (1.4%) וגם בהערכת יתר (1.0%).</li>
+    <li><strong>יער אקראי (Random Forest) כמעט שווה לו</strong> (0.078°), אבל הקובץ שלו גדול פי 20 (19.5 MB מול 975 KB), והוא חוזה לאט פי 1.6. באפליקציה שרצה בדפדפן זה משנה.</li>
+    <li><strong>הוא לא שינן:</strong> על ההרצות שלמד ממנן הוא טועה ב-0.030°, ועל הרצות שלא ראה ב-0.071°. בטבלה מופיע המספר של ההרצות שלא ראה.</li>
+    <li><strong>הוא בתוך האפליקציה:</strong> בלשונית "M3: המודל" בוחרים תנועה של הכתף ומקבלים חיזוי של הפיגור. <a href="https://dummy-arm-watch.vercel.app/app/">לפתוח את האפליקציה</a>.</li>
+  </ul>
+</section>
+
+<section id="rows">
+  <h2><span class="n">3</span> 30 שורות אקראיות מה-test: מה היה, ומה המודל אמר</h2>
+  <p>כל שורה היא רגע אחד (1/30 שנייה) בהרצה. "מה היה": בכמה מעלות הכתף באמת פיגרה אחרי הפקודה. "מה המודל אמר": החיזוי של מודל שלא ראה את ההרצה הזו. השורות הוגרלו מכל 89,587 השורות (seed=23, נקבע לפני שראיתי אותן), וממוינות לפי ההרצה.</p>
+  <div class="scroll"><table class="rows">
+    <thead><tr>
+      <th scope="col">#</th><th scope="col">ההרצה</th><th scope="col">שנייה</th><th scope="col">הכתף</th>
+      <th scope="col">מה היה</th><th scope="col">מה המודל אמר</th><th scope="col">הטעות</th>
+    </tr></thead>
+    <tbody>
+      <tr><td class="num">1</td><td><bdi dir="ltr">show-2</bdi></td><td class="num">44.4</td><td>עומדת</td><td class="num">0.14°</td><td class="num">0.05°</td><td class="num">0.09° <span class="way">אמר פחות</span></td></tr><tr><td class="num">2</td><td><bdi dir="ltr">show-3</bdi></td><td class="num">65.5</td><td>עומדת</td><td class="num">0.08°</td><td class="num">0.08°</td><td class="num">0.00° <span class="way">בדיוק</span></td></tr><tr><td class="num">3</td><td><bdi dir="ltr">show-5</bdi></td><td class="num">61.4</td><td>עומדת</td><td class="num">0.05°</td><td class="num">0.09°</td><td class="num">0.04° <span class="way">אמר יותר</span></td></tr><tr><td class="num">4</td><td><bdi dir="ltr">show-6</bdi></td><td class="num">10.4</td><td>עומדת</td><td class="num">0.03°</td><td class="num">0.04°</td><td class="num">0.01° <span class="way">אמר יותר</span></td></tr><tr><td class="num">5</td><td><bdi dir="ltr">show-6</bdi></td><td class="num">29.5</td><td>עומדת</td><td class="num">0.12°</td><td class="num">0.08°</td><td class="num">0.04° <span class="way">אמר פחות</span></td></tr><tr><td class="num">6</td><td><bdi dir="ltr">show-6</bdi></td><td class="num">54.9</td><td>עומדת</td><td class="num">0.05°</td><td class="num">0.06°</td><td class="num">0.01° <span class="way">אמר יותר</span></td></tr><tr class="moving"><td class="num">7</td><td><bdi dir="ltr">show-7</bdi></td><td class="num">14.8</td><td>זזה, 16° בשנייה</td><td class="num">1.47°</td><td class="num">1.55°</td><td class="num">0.08° <span class="way">אמר יותר</span></td></tr><tr><td class="num">8</td><td><bdi dir="ltr">show-8</bdi></td><td class="num">8.5</td><td>עומדת</td><td class="num">0.05°</td><td class="num">0.04°</td><td class="num">0.01° <span class="way">אמר פחות</span></td></tr><tr><td class="num">9</td><td><bdi dir="ltr">show-8</bdi></td><td class="num">49.9</td><td>עומדת</td><td class="num">0.05°</td><td class="num">0.10°</td><td class="num">0.05° <span class="way">אמר יותר</span></td></tr><tr><td class="num">10</td><td><bdi dir="ltr">show-8</bdi></td><td class="num">50.0</td><td>עומדת</td><td class="num">0.05°</td><td class="num">0.12°</td><td class="num">0.07° <span class="way">אמר יותר</span></td></tr><tr><td class="num">11</td><td><bdi dir="ltr">show-8</bdi></td><td class="num">98.5</td><td>עומדת</td><td class="num">0.05°</td><td class="num">0.11°</td><td class="num">0.06° <span class="way">אמר יותר</span></td></tr><tr><td class="num">12</td><td><bdi dir="ltr">edge-0</bdi></td><td class="num">10.9</td><td>עומדת</td><td class="num">0.03°</td><td class="num">0.12°</td><td class="num">0.09° <span class="way">אמר יותר</span></td></tr><tr><td class="num">13</td><td><bdi dir="ltr">edge-3</bdi></td><td class="num">26.3</td><td>עומדת</td><td class="num">0.09°</td><td class="num">0.08°</td><td class="num">0.01° <span class="way">אמר פחות</span></td></tr><tr><td class="num">14</td><td><bdi dir="ltr">edge-6</bdi></td><td class="num">39.3</td><td>עומדת</td><td class="num">0.05°</td><td class="num">0.08°</td><td class="num">0.03° <span class="way">אמר יותר</span></td></tr><tr class="moving"><td class="num">15</td><td><bdi dir="ltr">edge-12</bdi></td><td class="num">6.7</td><td>זזה, 9° בשנייה</td><td class="num">0.72°</td><td class="num">0.77°</td><td class="num">0.05° <span class="way">אמר יותר</span></td></tr><tr><td class="num">16</td><td><bdi dir="ltr">edge-12</bdi></td><td class="num">27.7</td><td>עומדת</td><td class="num">0.05°</td><td class="num">0.06°</td><td class="num">0.01° <span class="way">אמר יותר</span></td></tr><tr><td class="num">17</td><td><bdi dir="ltr">edge-13</bdi></td><td class="num">26.4</td><td>עומדת</td><td class="num">0.05°</td><td class="num">0.08°</td><td class="num">0.03° <span class="way">אמר יותר</span></td></tr><tr class="big"><td class="num">18</td><td><bdi dir="ltr">edge-14</bdi></td><td class="num">35.7</td><td>זזה, 40° בשנייה</td><td class="num">1.85°</td><td class="num">2.62°</td><td class="num">0.77° <span class="way">אמר יותר</span> <span class="tag">הערכת יתר</span></td></tr><tr class="moving"><td class="num">19</td><td><bdi dir="ltr">edge-15</bdi></td><td class="num">39.1</td><td>זזה, 6° בשנייה</td><td class="num">0.38°</td><td class="num">0.48°</td><td class="num">0.10° <span class="way">אמר יותר</span></td></tr><tr><td class="num">20</td><td><bdi dir="ltr">edge-16</bdi></td><td class="num">19.6</td><td>עומדת</td><td class="num">0.05°</td><td class="num">0.08°</td><td class="num">0.03° <span class="way">אמר יותר</span></td></tr><tr><td class="num">21</td><td><bdi dir="ltr">edge-23</bdi></td><td class="num">3.7</td><td>עומדת</td><td class="num">0.00°</td><td class="num">0.02°</td><td class="num">0.02° <span class="way">אמר יותר</span></td></tr><tr class="moving"><td class="num">22</td><td><bdi dir="ltr">edge-26</bdi></td><td class="num">19.1</td><td>זזה, 25° בשנייה</td><td class="num">3.00°</td><td class="num">2.68°</td><td class="num">0.32° <span class="way">אמר פחות</span></td></tr><tr class="moving"><td class="num">23</td><td><bdi dir="ltr">edge-27</bdi></td><td class="num">26.1</td><td>זזה, 11° בשנייה</td><td class="num">1.05°</td><td class="num">1.06°</td><td class="num">0.01° <span class="way">אמר יותר</span></td></tr><tr><td class="num">24</td><td><bdi dir="ltr">edge-28</bdi></td><td class="num">14.2</td><td>עומדת</td><td class="num">0.24°</td><td class="num">0.17°</td><td class="num">0.07° <span class="way">אמר פחות</span></td></tr><tr><td class="num">25</td><td><bdi dir="ltr">edge-29</bdi></td><td class="num">57.8</td><td>עומדת</td><td class="num">0.12°</td><td class="num">0.08°</td><td class="num">0.04° <span class="way">אמר פחות</span></td></tr><tr><td class="num">26</td><td><bdi dir="ltr">edge-29</bdi></td><td class="num">87.5</td><td>עומדת</td><td class="num">0.12°</td><td class="num">0.08°</td><td class="num">0.04° <span class="way">אמר פחות</span></td></tr><tr><td class="num">27</td><td><bdi dir="ltr">edge-29</bdi></td><td class="num">155.5</td><td>עומדת</td><td class="num">0.12°</td><td class="num">0.08°</td><td class="num">0.04° <span class="way">אמר פחות</span></td></tr><tr><td class="num">28</td><td><bdi dir="ltr">edge-30</bdi></td><td class="num">3.5</td><td>עומדת</td><td class="num">0.08°</td><td class="num">0.02°</td><td class="num">0.06° <span class="way">אמר פחות</span></td></tr><tr><td class="num">29</td><td><bdi dir="ltr">edge-33</bdi></td><td class="num">20.3</td><td>עומדת</td><td class="num">0.05°</td><td class="num">0.08°</td><td class="num">0.03° <span class="way">אמר יותר</span></td></tr><tr><td class="num">30</td><td><bdi dir="ltr">edge-33</bdi></td><td class="num">291.7</td><td>עומדת</td><td class="num">0.05°</td><td class="num">0.06°</td><td class="num">0.01° <span class="way">אמר יותר</span></td></tr>
+    </tbody>
+  </table></div>
+  <p class="note"><bdi dir="ltr">show</bdi>: הרצה של ההצגה. <bdi dir="ltr">edge</bdi>: בדיקת קצה, תנועה שנבנתה כדי לדחוק את הזרוע. "זזה": הפקודה של הכתף זזה לפחות 1° בשנייה.</p>
+</section>
+
+<section id="explain">
+  <h2><span class="n">4</span> ההסבר: ה-30 מול המספר על כל ה-test</h2>
+  <div class="scroll"><table class="small">
+    <thead><tr><th scope="col"></th><th scope="col">על 30 השורות</th><th scope="col">על כל ה-test (89,587 שורות)</th></tr></thead>
+    <tbody><tr><th scope="row">המודל שבחרתי</th><td class="num">0.074°</td><td class="num">0.071°</td></tr><tr><th scope="row">ה-baseline</th><td class="num">0.448°</td><td class="num">0.495°</td></tr><tr><th scope="row">הכלל הפשוט</th><td class="num">0.216°</td><td class="num">0.195°</td></tr><tr><th scope="row">שורות שבהן הכתף זזה</th><td class="num">6 מתוך 30 (20%)</td><td class="num">17.1%</td></tr></tbody>
+  </table></div>
+  <p>על 30 השורות המודל טעה בממוצע <strong>0.074°</strong>, ועל כל ה-test <strong>0.071°</strong>. כמעט אותו דבר, אבל זה גם קצת מזל. למה:</p>
+  <ul class="reasons">
+    <li><strong>ברוב השורות הכתף עומדת, ושם הטעות זעירה.</strong> ב-24 השורות שבהן היא עמדה המודל טעה בממוצע 0.038°, וב-6 השורות שבהן היא זזה 0.220°. לכן הממוצע של 30 שורות תלוי בעיקר בכמה שורות של תנועה נפלו בהגרלה.</li>
+    <li><strong>שורה אחת שווה הרבה.</strong> בשורה <bdi dir="ltr">edge-14</bdi> (שנייה 35.7) הכתף זזה 40° בשנייה, והמודל טעה ב-0.77°. השורה הזו לבדה היא 0.026° מתוך ה-0.074°, כלומר 35% מהטעות של 30 השורות.</li>
+    <li><strong>הגרלה אחרת הייתה נותנת מספר אחר.</strong> כשמגרילים 30 שורות שוב ושוב (10,000 פעמים), הטעות הממוצעת יוצאת בין 0.033° ל-0.146° ב-95% מהפעמים (הגרף). ב-60% מההגרלות היא יוצאת <em>קטנה</em> מ-0.071°, כי הטעויות הגדולות נדירות: הגרלה שלא תפסה אף אחת מהן נראית טוב מהאמת, והגרלה שתפסה אחת קופצת למעלה.</li>
+    <li><strong>מה כן יציב:</strong> בכל 10,000 ההגרלות המודל טעה פחות מה-baseline, וב-99.7% מההגרלות גם פחות מהכלל הפשוט.</li>
+  </ul>
+  <p class="lead">המסקנה: 30 שורות מראות <em>איך</em> המודל עובד. כדי לדעת <em>כמה</em> הוא טועה צריך את כל ה-test, ולכן בטבלה למעלה מופיע המספר על כל ה-test.</p>
+  
+  <figure class="chart">
+    <svg viewBox="0 0 720 278" role="img" aria-labelledby="hist-cap" dir="ltr">
+      <line class="grid" x1="52" x2="704" y1="222.0" y2="222.0"/><text class="tick" x="44" y="226.0" text-anchor="end">0</text><line class="grid" x1="52" x2="704" y1="186.4" y2="186.4"/><text class="tick" x="44" y="190.4" text-anchor="end">200</text><line class="grid" x1="52" x2="704" y1="150.8" y2="150.8"/><text class="tick" x="44" y="154.8" text-anchor="end">400</text><line class="grid" x1="52" x2="704" y1="115.2" y2="115.2"/><text class="tick" x="44" y="119.2" text-anchor="end">600</text><line class="grid" x1="52" x2="704" y1="79.6" y2="79.6"/><text class="tick" x="44" y="83.6" text-anchor="end">800</text><line class="grid" x1="52" x2="704" y1="44.0" y2="44.0"/><text class="tick" x="44" y="48.0" text-anchor="end">1,000</text><path class="bar out" d="M105.2,222 V222.0 Q105.2,220.4 106.8,220.4 H114.6 Q116.2,220.4 116.2,222.0 V222 Z" tabindex="0" data-tip="בין 0.020° ל-0.025°: 9 הגרלות (0.1%)" aria-label="בין 0.020° ל-0.025°: 9 הגרלות (0.1%)"/><path class="bar out" d="M118.2,222 V212.3 Q118.2,208.3 122.2,208.3 H125.2 Q129.2,208.3 129.2,212.3 V222 Z" tabindex="0" data-tip="בין 0.025° ל-0.030°: 77 הגרלות (0.8%)" aria-label="בין 0.025° ל-0.030°: 77 הגרלות (0.8%)"/><path class="bar" d="M131.2,222 V163.7 Q131.2,159.7 135.2,159.7 H138.3 Q142.3,159.7 142.3,163.7 V222 Z" tabindex="0" data-tip="בין 0.030° ל-0.035°: 350 הגרלות (3.5%)" aria-label="בין 0.030° ל-0.035°: 350 הגרלות (3.5%)"/><path class="bar" d="M144.3,222 V101.9 Q144.3,97.9 148.3,97.9 H151.3 Q155.3,97.9 155.3,101.9 V222 Z" tabindex="0" data-tip="בין 0.035° ל-0.040°: 697 הגרלות (7.0%)" aria-label="בין 0.035° ל-0.040°: 697 הגרלות (7.0%)"/><path class="bar" d="M157.3,222 V79.0 Q157.3,75.0 161.3,75.0 H164.4 Q168.4,75.0 168.4,79.0 V222 Z" tabindex="0" data-tip="בין 0.040° ל-0.045°: 826 הגרלות (8.3%)" aria-label="בין 0.040° ל-0.045°: 826 הגרלות (8.3%)"/><path class="bar" d="M170.4,222 V72.4 Q170.4,68.4 174.4,68.4 H177.4 Q181.4,68.4 181.4,72.4 V222 Z" tabindex="0" data-tip="בין 0.045° ל-0.050°: 863 הגרלות (8.6%)" aria-label="בין 0.045° ל-0.050°: 863 הגרלות (8.6%)"/><path class="bar" d="M183.4,222 V71.7 Q183.4,67.7 187.4,67.7 H190.4 Q194.4,67.7 194.4,71.7 V222 Z" tabindex="0" data-tip="בין 0.050° ל-0.055°: 867 הגרלות (8.7%)" aria-label="בין 0.050° ל-0.055°: 867 הגרלות (8.7%)"/><path class="bar" d="M196.4,222 V87.9 Q196.4,83.9 200.4,83.9 H203.5 Q207.5,83.9 207.5,87.9 V222 Z" tabindex="0" data-tip="בין 0.055° ל-0.060°: 776 הגרלות (7.8%)" aria-label="בין 0.055° ל-0.060°: 776 הגרלות (7.8%)"/><path class="bar" d="M209.5,222 V101.8 Q209.5,97.8 213.5,97.8 H216.5 Q220.5,97.8 220.5,101.8 V222 Z" tabindex="0" data-tip="בין 0.060° ל-0.065°: 698 הגרלות (7.0%)" aria-label="בין 0.060° ל-0.065°: 698 הגרלות (7.0%)"/><path class="bar" d="M222.5,222 V113.5 Q222.5,109.5 226.5,109.5 H229.6 Q233.6,109.5 233.6,113.5 V222 Z" tabindex="0" data-tip="בין 0.065° ל-0.070°: 632 הגרלות (6.3%)" aria-label="בין 0.065° ל-0.070°: 632 הגרלות (6.3%)"/><path class="bar" d="M235.6,222 V126.1 Q235.6,122.1 239.6,122.1 H242.6 Q246.6,122.1 246.6,126.1 V222 Z" tabindex="0" data-tip="בין 0.070° ל-0.075°: 561 הגרלות (5.6%)" aria-label="בין 0.070° ל-0.075°: 561 הגרלות (5.6%)"/><path class="bar" d="M248.6,222 V129.3 Q248.6,125.3 252.6,125.3 H255.6 Q259.6,125.3 259.6,129.3 V222 Z" tabindex="0" data-tip="בין 0.075° ל-0.080°: 543 הגרלות (5.4%)" aria-label="בין 0.075° ל-0.080°: 543 הגרלות (5.4%)"/><path class="bar" d="M261.6,222 V151.1 Q261.6,147.1 265.6,147.1 H268.7 Q272.7,147.1 272.7,151.1 V222 Z" tabindex="0" data-tip="בין 0.080° ל-0.085°: 421 הגרלות (4.2%)" aria-label="בין 0.080° ל-0.085°: 421 הגרלות (4.2%)"/><path class="bar" d="M274.7,222 V151.6 Q274.7,147.6 278.7,147.6 H281.7 Q285.7,147.6 285.7,151.6 V222 Z" tabindex="0" data-tip="בין 0.085° ל-0.090°: 418 הגרלות (4.2%)" aria-label="בין 0.085° ל-0.090°: 418 הגרלות (4.2%)"/><path class="bar" d="M287.7,222 V165.7 Q287.7,161.7 291.7,161.7 H294.8 Q298.8,161.7 298.8,165.7 V222 Z" tabindex="0" data-tip="בין 0.090° ל-0.095°: 339 הגרלות (3.4%)" aria-label="בין 0.090° ל-0.095°: 339 הגרלות (3.4%)"/><path class="bar" d="M300.8,222 V164.4 Q300.8,160.4 304.8,160.4 H307.8 Q311.8,160.4 311.8,164.4 V222 Z" tabindex="0" data-tip="בין 0.095° ל-0.100°: 346 הגרלות (3.5%)" aria-label="בין 0.095° ל-0.100°: 346 הגרלות (3.5%)"/><path class="bar" d="M313.8,222 V179.0 Q313.8,175.0 317.8,175.0 H320.8 Q324.8,175.0 324.8,179.0 V222 Z" tabindex="0" data-tip="בין 0.100° ל-0.105°: 264 הגרלות (2.6%)" aria-label="בין 0.100° ל-0.105°: 264 הגרלות (2.6%)"/><path class="bar" d="M326.8,222 V185.1 Q326.8,181.1 330.8,181.1 H333.9 Q337.9,181.1 337.9,185.1 V222 Z" tabindex="0" data-tip="בין 0.105° ל-0.110°: 230 הגרלות (2.3%)" aria-label="בין 0.105° ל-0.110°: 230 הגרלות (2.3%)"/><path class="bar" d="M339.9,222 V194.3 Q339.9,190.3 343.9,190.3 H346.9 Q350.9,190.3 350.9,194.3 V222 Z" tabindex="0" data-tip="בין 0.110° ל-0.115°: 178 הגרלות (1.8%)" aria-label="בין 0.110° ל-0.115°: 178 הגרלות (1.8%)"/><path class="bar" d="M352.9,222 V200.4 Q352.9,196.4 356.9,196.4 H360.0 Q364.0,196.4 364.0,200.4 V222 Z" tabindex="0" data-tip="בין 0.115° ל-0.120°: 144 הגרלות (1.4%)" aria-label="בין 0.115° ל-0.120°: 144 הגרלות (1.4%)"/><path class="bar" d="M366.0,222 V200.5 Q366.0,196.5 370.0,196.5 H373.0 Q377.0,196.5 377.0,200.5 V222 Z" tabindex="0" data-tip="בין 0.120° ל-0.125°: 143 הגרלות (1.4%)" aria-label="בין 0.120° ל-0.125°: 143 הגרלות (1.4%)"/><path class="bar" d="M379.0,222 V202.1 Q379.0,198.1 383.0,198.1 H386.0 Q390.0,198.1 390.0,202.1 V222 Z" tabindex="0" data-tip="בין 0.125° ל-0.130°: 134 הגרלות (1.3%)" aria-label="בין 0.125° ל-0.130°: 134 הגרלות (1.3%)"/><path class="bar" d="M392.0,222 V209.8 Q392.0,205.8 396.0,205.8 H399.1 Q403.1,205.8 403.1,209.8 V222 Z" tabindex="0" data-tip="בין 0.130° ל-0.135°: 91 הגרלות (0.9%)" aria-label="בין 0.130° ל-0.135°: 91 הגרלות (0.9%)"/><path class="bar" d="M405.1,222 V211.9 Q405.1,207.9 409.1,207.9 H412.1 Q416.1,207.9 416.1,211.9 V222 Z" tabindex="0" data-tip="בין 0.135° ל-0.140°: 79 הגרלות (0.8%)" aria-label="בין 0.135° ל-0.140°: 79 הגרלות (0.8%)"/><path class="bar" d="M418.1,222 V217.3 Q418.1,213.3 422.1,213.3 H425.2 Q429.2,213.3 429.2,217.3 V222 Z" tabindex="0" data-tip="בין 0.140° ל-0.145°: 49 הגרלות (0.5%)" aria-label="בין 0.140° ל-0.145°: 49 הגרלות (0.5%)"/><path class="bar" d="M431.2,222 V216.4 Q431.2,212.4 435.2,212.4 H438.2 Q442.2,212.4 442.2,216.4 V222 Z" tabindex="0" data-tip="בין 0.145° ל-0.150°: 54 הגרלות (0.5%)" aria-label="בין 0.145° ל-0.150°: 54 הגרלות (0.5%)"/><path class="bar out" d="M444.2,222 V219.8 Q444.2,215.8 448.2,215.8 H451.2 Q455.2,215.8 455.2,219.8 V222 Z" tabindex="0" data-tip="בין 0.150° ל-0.155°: 35 הגרלות (0.4%)" aria-label="בין 0.150° ל-0.155°: 35 הגרלות (0.4%)"/><path class="bar out" d="M457.2,222 V218.0 Q457.2,214.0 461.2,214.0 H464.3 Q468.3,214.0 468.3,218.0 V222 Z" tabindex="0" data-tip="בין 0.155° ל-0.160°: 45 הגרלות (0.4%)" aria-label="בין 0.155° ל-0.160°: 45 הגרלות (0.4%)"/><path class="bar out" d="M470.3,222 V221.0 Q470.3,217.0 474.3,217.0 H477.3 Q481.3,217.0 481.3,221.0 V222 Z" tabindex="0" data-tip="בין 0.160° ל-0.165°: 28 הגרלות (0.3%)" aria-label="בין 0.160° ל-0.165°: 28 הגרלות (0.3%)"/><path class="bar out" d="M483.3,222 V222.0 Q483.3,218.3 487.1,218.3 H490.6 Q494.4,218.3 494.4,222.0 V222 Z" tabindex="0" data-tip="בין 0.165° ל-0.170°: 21 הגרלות (0.2%)" aria-label="בין 0.165° ל-0.170°: 21 הגרלות (0.2%)"/><path class="bar out" d="M496.4,222 V222.0 Q496.4,219.3 499.0,219.3 H504.7 Q507.4,219.3 507.4,222.0 V222 Z" tabindex="0" data-tip="בין 0.170° ל-0.175°: 15 הגרלות (0.1%)" aria-label="בין 0.170° ל-0.175°: 15 הגרלות (0.1%)"/><path class="bar out" d="M509.4,222 V222.0 Q509.4,219.0 512.4,219.0 H517.4 Q520.4,219.0 520.4,222.0 V222 Z" tabindex="0" data-tip="בין 0.175° ל-0.180°: 17 הגרלות (0.2%)" aria-label="בין 0.175° ל-0.180°: 17 הגרלות (0.2%)"/><path class="bar out" d="M522.4,222 V222.0 Q522.4,220.9 523.5,220.9 H532.4 Q533.5,220.9 533.5,222.0 V222 Z" tabindex="0" data-tip="בין 0.180° ל-0.185°: 6 הגרלות (0.1%)" aria-label="בין 0.180° ל-0.185°: 6 הגרלות (0.1%)"/><path class="bar out" d="M535.5,222 V222.0 Q535.5,220.0 537.4,220.0 H544.6 Q546.5,220.0 546.5,222.0 V222 Z" tabindex="0" data-tip="בין 0.185° ל-0.190°: 11 הגרלות (0.1%)" aria-label="בין 0.185° ל-0.190°: 11 הגרלות (0.1%)"/><path class="bar out" d="M548.5,222 V222.0 Q548.5,220.8 549.8,220.8 H558.3 Q559.6,220.8 559.6,222.0 V222 Z" tabindex="0" data-tip="בין 0.190° ל-0.195°: 7 הגרלות (0.1%)" aria-label="בין 0.190° ל-0.195°: 7 הגרלות (0.1%)"/><path class="bar out" d="M561.6,222 V222.0 Q561.6,221.1 562.4,221.1 H571.7 Q572.6,221.1 572.6,222.0 V222 Z" tabindex="0" data-tip="בין 0.195° ל-0.200°: 5 הגרלות (0.1%)" aria-label="בין 0.195° ל-0.200°: 5 הגרלות (0.1%)"/><path class="bar out" d="M574.6,222 V222.0 Q574.6,221.6 575.0,221.6 H585.3 Q585.6,221.6 585.6,222.0 V222 Z" tabindex="0" data-tip="בין 0.200° ל-0.205°: 2 הגרלות (0.0%)" aria-label="בין 0.200° ל-0.205°: 2 הגרלות (0.0%)"/><path class="bar out" d="M587.6,222 V222.0 Q587.6,220.9 588.7,220.9 H597.6 Q598.7,220.9 598.7,222.0 V222 Z" tabindex="0" data-tip="בין 0.205° ל-0.210°: 6 הגרלות (0.1%)" aria-label="בין 0.205° ל-0.210°: 6 הגרלות (0.1%)"/><path class="bar out" d="M600.7,222 V222.0 Q600.7,221.5 601.2,221.5 H611.2 Q611.7,221.5 611.7,222.0 V222 Z" tabindex="0" data-tip="בין 0.210° ל-0.215°: 3 הגרלות (0.0%)" aria-label="בין 0.210° ל-0.215°: 3 הגרלות (0.0%)"/><path class="bar out" d="M613.7,222 V222.0 Q613.7,221.8 613.9,221.8 H624.6 Q624.8,221.8 624.8,222.0 V222 Z" tabindex="0" data-tip="בין 0.215° ל-0.220°: 1 הגרלות (0.0%)" aria-label="בין 0.215° ל-0.220°: 1 הגרלות (0.0%)"/><path class="bar out" d="M626.8,222 V222.0 Q626.8,221.6 627.1,221.6 H637.4 Q637.8,221.6 637.8,222.0 V222 Z" tabindex="0" data-tip="בין 0.220° ל-0.225°: 2 הגרלות (0.0%)" aria-label="בין 0.220° ל-0.225°: 2 הגרלות (0.0%)"/><path class="bar out" d="M639.8,222 V222.0 Q639.8,221.8 640.0,221.8 H650.7 Q650.8,221.8 650.8,222.0 V222 Z" tabindex="0" data-tip="בין 0.225° ל-0.230°: 1 הגרלות (0.0%)" aria-label="בין 0.225° ל-0.230°: 1 הגרלות (0.0%)"/><path class="bar out" d="M652.8,222 V222.0 Q652.8,221.8 653.0,221.8 H663.7 Q663.9,221.8 663.9,222.0 V222 Z" tabindex="0" data-tip="בין 0.230° ל-0.235°: 1 הגרלות (0.0%)" aria-label="בין 0.230° ל-0.235°: 1 הגרלות (0.0%)"/><path class="bar out" d="M678.9,222 V222.0 Q678.9,221.8 679.1,221.8 H689.8 Q690.0,221.8 690.0,222.0 V222 Z" tabindex="0" data-tip="בין 0.240° ל-0.245°: 1 הגרלות (0.0%)" aria-label="בין 0.240° ל-0.245°: 1 הגרלות (0.0%)"/><path class="bar out" d="M692.0,222 V222.0 Q692.0,221.3 692.7,221.3 H702.3 Q703.0,221.3 703.0,222.0 V222 Z" tabindex="0" data-tip="0.245° ומעלה: 4 הגרלות (0.0%)" aria-label="0.245° ומעלה: 4 הגרלות (0.0%)"/><line class="axis" x1="52" x2="704" y1="222" y2="222"/><text class="tick" x="52.0" y="240" text-anchor="middle">0.00°</text><text class="tick" x="182.4" y="240" text-anchor="middle">0.05°</text><text class="tick" x="312.8" y="240" text-anchor="middle">0.10°</text><text class="tick" x="443.2" y="240" text-anchor="middle">0.15°</text><text class="tick" x="573.6" y="240" text-anchor="middle">0.20°</text><text class="tick" x="704.0" y="240" text-anchor="middle">0.25°</text><text class="title" x="378.0" y="262" text-anchor="middle" direction="rtl">הטעות הממוצעת על 30 שורות</text><text class="title" x="44" y="30" text-anchor="end" direction="rtl">הגרלות</text><line class="ref" x1="238.2" x2="238.2" y1="36" y2="222"/><text class="ref-label" x="244.2" y="30" text-anchor="end" direction="rtl">כל ה-test: 0.071°</text><circle class="dot" cx="245.5" cy="222" r="5"/>
+    </svg>
+    <div class="tip" id="tip" role="status" hidden></div>
+    <figcaption id="hist-cap">10,000 הגרלות של 30 שורות מה-test, והטעות הממוצעת של המודל בכל אחת. <span class="key"><i class="k-in"></i>כהה: 95% מההגרלות, בין 0.033° ל-0.146°.</span> <span class="key"><i class="k-ref"></i>קו מקווקו: המספר על כל ה-test.</span> <span class="key"><i class="k-dot"></i>נקודה: 30 השורות שבעמוד הזה (0.074°).</span></figcaption>
+  </figure>
+  <details>
+    <summary>המספרים של הגרף</summary>
+    <div class="scroll"><table class="small">
+      <thead><tr><th scope="col">מההגרלות, אחוז</th><th scope="col">טעו פחות מ-</th></tr></thead>
+      <tbody><tr><th scope="row">2.5%</th><td class="num">0.033°</td></tr><tr><th scope="row">25%</th><td class="num">0.048°</td></tr><tr><th scope="row">50% (החציון)</th><td class="num">0.064°</td></tr><tr><th scope="row">75%</th><td class="num">0.087°</td></tr><tr><th scope="row">97.5%</th><td class="num">0.146°</td></tr></tbody>
+    </table></div>
+  </details>
+</section>
+
+<section id="limits">
+  <h2>איפה הוא נכשל</h2>
+  <p>המודל אומן על 45 הרצות על השולחן, בנובמבר. בדצמבר Dummy עבר לעגלה, ושם המודל טעה ב-1.161°, יותר מה-baseline (1.063°): זה drift. הכתף עולה לעמידה מלמטה, נגד הכובד, ונעצרת כ-1.6° לפני הפקודה, ובאימון זה כמעט לא קרה. התיקון, ומה עוד הוא לא יודע, ב<a href="https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch/blob/main/docs/m3/model_card.md">כרטיס המודל</a>.</p>
+</section>
+<footer>
+  כל מספר בעמוד מחושב, לא מוקלד: <code dir="ltr">scripts/m3_page.py</code> קורא את החיזויים של כל שורה (<code dir="ltr">data/m3_predictions.parquet</code>, שכתב <code dir="ltr">scripts/train_m3.py</code>) ואת טבלת ההשוואה (<code dir="ltr">models/m3_comparison.csv</code>), וכותב את העמוד הזה. בדיקה אוטומטית (<code dir="ltr">tests/test_m3_page.py</code>) מוודאת שהעמוד מעודכן. ההגרלות: numpy, seed=23 ל-30 השורות ו-seed=0 ל-10,000 ההגרלות.
+</footer>
+</main>
+<script>
+const tip=document.getElementById('tip'),fig=tip.parentElement;
+function show(e){const b=e.target.getBoundingClientRect(),f=fig.getBoundingClientRect();
+tip.textContent=e.target.dataset.tip;tip.hidden=false;tip.style.left=(b.left+b.width/2-f.left)+'px';tip.style.top=(b.top-f.top)+'px'}
+function hide(){tip.hidden=true}
+document.querySelectorAll('.bar').forEach(b=>{b.addEventListener('pointerenter',show);b.addEventListener('focus',show);
+b.addEventListener('pointerleave',hide);b.addEventListener('blur',hide)});
+</script>
+</body>
+</html>
