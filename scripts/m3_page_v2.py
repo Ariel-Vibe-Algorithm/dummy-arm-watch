@@ -32,6 +32,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import re
 import struct
 import sys
 from html import escape
@@ -77,6 +78,7 @@ FUNNEL_DRAWS = 2_000
 RATIOS = np.geomspace(0.1, 10.0, 41)  # how much costlier an under-prediction is than an over-prediction
 FEW_ABOVE = 30  # deg/s: as in app.py, only ~1% of the shoulder's moves were faster
 TOP = 0.01  # the largest 1% of the errors
+HERO_SECONDS = 10.0  # the stretch of one run drawn at the top of the page
 
 REPO = "https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch"
 APP = "https://dummy-arm-watch.vercel.app/app/"
@@ -105,9 +107,9 @@ JOINT_NAMES = {"shoulder_pan": "הבסיס", "shoulder_lift": "הכתף", "elbow
 
 
 def deg(x: float, places: int = 3) -> str:
-    """Degrees; a negative number is kept whole inside a Hebrew line (the minus would jump to the other side)."""
-    text = f"{x:.{places}f}°".replace("-", "−")
-    return f'<bdi dir="ltr">{text}</bdi>' if x < 0 else text
+    """Degrees, kept as one piece inside a Hebrew line: after a Latin word a bare number joins the word and is read
+    before it ("ה-baseline 0.494°" came out as "0.494° baseline"), and a minus would jump to the other side."""
+    return iso(f"{x:.{places}f}°".replace("-", "−"))
 
 
 def signed(x: float, places: int = 3) -> str:
@@ -468,11 +470,15 @@ def y_grid(ticks: list[float], y, x0: float, x1: float, unit: str = "°") -> str
                    + t(x0 - 8, y(v) + 4, tick_text(v, step, unit), anchor="end") for v in ticks)
 
 
-def figure(fig_id: str, svg_body: str, width: int, height: int, caption: str, table_html: str, legend: str = "") -> str:
+def figure(fig_id: str, svg_body: str, width: int, height: int, caption: str, table_html: str, legend: str = "",
+           names_right: bool = False) -> str:
+    """A chart on its screen, its caption and its numbers as a table. On a phone a chart scrolls sideways inside the
+    screen and opens at its y axis (the left); names_right is for a chart whose row names stand on the right."""
     return f"""
   <figure class="chart" id="{fig_id}">
-    {legend}
-    <div class="plot"><svg viewBox="0 0 {width} {height}" role="img" aria-labelledby="{fig_id}-cap" dir="ltr">{svg_body}</svg></div>
+    <div class="screen">{legend}
+      <div class="plot{" names-right" if names_right else ""}"><svg viewBox="0 0 {width} {height}" role="img" aria-labelledby="{fig_id}-cap" dir="ltr">{svg_body}</svg></div>
+    </div>
     <figcaption id="{fig_id}-cap">{caption}</figcaption>
     <details class="table-view"><summary>המספרים של הגרף</summary><div class="scroll">{table_html}</div></details>
   </figure>"""
@@ -489,6 +495,74 @@ def legend(items: list[tuple[str, str, str]]) -> str:
     """items: (css class of the series, the name, 'line' or 'dot' or 'box')."""
     keys = "".join(f'<span class="lg"><i class="key {shape} {cls}"></i>{escape(name)}</span>' for cls, name, shape in items)
     return f'<div class="legend">{keys}</div>'
+
+
+def opening(sid: str, kind: str, mark: str, title: str) -> str:
+    """The start of a numbered section: its plate (1 to 4 for what the brief asked, a Hebrew letter beyond it), and
+    its heading at the top of the column beside the plate."""
+    return (f'<section id="{sid}" class="{kind}" aria-labelledby="h-{sid}">\n  <div class="plate" aria-hidden="true">{mark}</div>\n'
+            f'  <div class="sec">\n  <h2 id="h-{sid}"><span class="vh">{mark}. </span>{title}</h2>')
+
+
+def state(kind: str, text: str) -> str:
+    """A state as an icon and a word (the style draws the icon from data-state): good, warn or bad."""
+    return f'<span class="status" data-state="{kind}">{escape(text)}</span>'
+
+
+def hero_window(n: dict) -> dict:
+    """The stretch of one run drawn at the top of the page, picked by a rule and not by eye: of the show's runs the
+    one in the middle by the chosen model's error, and in it the HERO_SECONDS with the most measured lag."""
+    chosen, pred, runs = n["chosen"], n["pred"], n["run_list"]
+    shows = sorted((i for i, r in enumerate(runs) if r["source"] == "show"), key=lambda i: runs[i][f"mae_{chosen}"])
+    index = shows[len(shows) // 2]
+    lo, hi = runs[index]["start"], runs[index]["start"] + runs[index]["rows"]
+    lag = pred["lag"].to_numpy(float)[lo:hi]
+    rows = min(len(lag), int(round(HERO_SECONDS / CYCLE)))
+    total = np.concatenate([[0.0], np.cumsum(lag)])
+    a = int(np.argmax(total[rows:] - total[:-rows]))
+    said = pred[f"pred_{chosen}"].to_numpy(float)[lo + a:lo + a + rows]
+    lag = lag[a:a + rows]
+    return {"index": index, "run": runs[index], "t": pred["t"].to_numpy(float)[lo + a:lo + a + rows], "lag": lag, "said": said,
+            "mae": float(np.abs(said - lag).mean())}
+
+
+def chart_hero(n: dict) -> str:
+    """The top of the page: a stretch of one run, what was measured against what the chosen model said."""
+    h = hero_window(n)
+    tt, lag, said, run = h["t"], h["lag"], h["said"], h["run"]
+    width, height, left, right, top, bottom = 560, 300, 46, 14, 12, 250
+    ticks = nice_ticks(0, max(lag.max(), said.max()) * 1.02, 4)
+    y = lambda v: bottom - (bottom - top) * v / ticks[-1]  # noqa: E731
+    x = lambda v: left + (width - left - right) * (v - tt[0]) / (tt[-1] - tt[0])  # noqa: E731
+    parts = [y_grid(ticks, y, left, width - right)]
+    parts += [t(x(v), bottom + 18, f"{v:.0f}") for v in nice_ticks(tt[0], tt[-1], 5) if tt[0] <= v <= tt[-1]]
+    parts.append(f'<line class="axis" x1="{left}" x2="{width - right}" y1="{bottom}" y2="{bottom}"/>')
+    parts.append(t(left + (width - left - right) / 2, height - 6, "שניות בהרצה", cls="title", rtl=True))
+    # the model's line is wide and under, the measured one fine and over it: where the two agree, both are still seen
+    for values, cls in ((said, "s-model trace second"), (lag, "s-measured trace")):
+        d = " ".join(f"{'M' if i == 0 else 'L'}{x(a):.1f},{y(b):.1f}" for i, (a, b) in enumerate(zip(tt, values)))
+        parts.append(f'<path class="series {cls}" pathLength="1" d="{d}"/>')
+    step = max(1, int(round(0.2 / CYCLE)))  # a strip every 0.2 s for the pointer; the keyboard reads the run in chapter b
+    for i in range(0, len(tt), step):
+        j = min(len(tt), i + step)
+        x_a = x(tt[i]) if i == 0 else (x(tt[i - 1]) + x(tt[i])) / 2
+        x_b = x(tt[j - 1]) if j == len(tt) else (x(tt[j - 1]) + x(tt[j])) / 2
+        k = (i + j) // 2
+        text = f"שנייה {tt[k]:.1f}: נמדד {iso(f'{lag[k]:.2f}°')}, המודל אמר {iso(f'{said[k]:.2f}°')}"
+        parts.append(f'<rect class="hit-area col" x="{x_a:.1f}" y="{top}" width="{max(x_b - x_a, 1.0):.1f}" height="{bottom - top}" '
+                     f'data-tip="{escape(text)}"/>')
+    caption = (f'{HERO_SECONDS:g} שניות מההרצה {ltr(run["label"])}: בכמה מעלות הכתף פיגרה אחרי הפקודה, ומה שאמר המודל, שלא ראה את '
+               f'ההרצה הזו. בקטע הזה הוא טעה בממוצע {deg(h["mae"])}. הקטע נבחר לפי כלל ולא לפי העין: ההרצה האמצעית של ההצגה '
+               f'לפי הטעות, ובה {HERO_SECONDS:g} השניות עם הכי הרבה פיגור. '
+               f'<a href="#run" class="jump" data-run="{h["index"]}" data-t="{(tt[0] + tt[-1]) / 2:.3f}" '
+               f'data-label="הקטע שבראש העמוד">לראות את כל ההרצה בפרק ב</a>.')
+    return f"""
+      <figure class="hero-screen" id="fig-hero">
+        <div class="screen">{legend([("s-measured", "מה שנמדד", "line"), ("s-model", "מה שהמודל אמר", "line")])}
+          <div class="plot"><svg viewBox="0 0 {width} {height}" role="img" aria-labelledby="fig-hero-cap" dir="ltr">{"".join(parts)}</svg></div>
+        </div>
+        <figcaption id="fig-hero-cap">{caption}</figcaption>
+      </figure>"""
 
 
 def chart_folds(n: dict) -> str:
@@ -513,21 +587,20 @@ def chart_folds(n: dict) -> str:
                 parts.append(t(x - w / 2, y + row_h / 2 + 4, r["name"], cls=f"in-block {r['source']}"))
             x -= w
         parts.append(t(width - 4, y + row_h / 2 - 2, f"קבוצה {fold}", cls="label", anchor="start", rtl=True))
-        parts.append(t(width - 4, y + row_h / 2 + 12, f"{len(rs)} הרצות · {total:,} שורות", cls="tick", anchor="start", rtl=True))
+        parts.append(t(width - 4, y + row_h / 2 + 12, f"{'הרצה אחת' if len(rs) == 1 else f'{len(rs)} הרצות'}, {total:,} שורות", cls="tick", anchor="start", rtl=True))
         y += row_h + gap
     height = y + 4
     rows = [[f"קבוצה {f}", str(len(rs)), f"{sum(r['rows'] for r in rs):,}", ", ".join(r["name"] for r in rs)]
             for f, rs in by_fold.items()]
     return figure("fig-folds", "".join(parts), width, height,
-                  "חמש הקבוצות של ה-test. כל מלבן הוא הרצה אחת, ורוחבו כמספר השורות שלה. "
-                  "<span class=\"key-inline\"><i class=\"key box show\"></i>הרצה של ההצגה</span> "
-                  "<span class=\"key-inline\"><i class=\"key box edge\"></i>בדיקת קצה</span>",
-                  small_table(["קבוצה", "הרצות", "שורות", "ההרצות"], rows))
+                  "חמש הקבוצות של ה-test. כל מלבן הוא הרצה אחת, ורוחבו כמספר השורות שלה.",
+                  small_table(["קבוצה", "הרצות", "שורות", "ההרצות"], rows),
+                  legend([("show", "הרצה של ההצגה", "box"), ("edge", "בדיקת קצה", "box")]), names_right=True)
 
 
 def chart_mae(n: dict, scope: str = "all") -> str:
     """Every model's MAE on the test, with its 95% range by runs. One row a model."""
-    width, left, right, row_h = 720, 210, 64, 30
+    width, left, right, row_h = 720, 118, 64, 30
     top, rows = 26, KEYS
     height = top + row_h * len(rows) + 40
     hi = max(n["models"][k][scope]["high"] for k in rows)
@@ -544,14 +617,14 @@ def chart_mae(n: dict, scope: str = "all") -> str:
         m = n["models"][key][scope]
         yc = top + row_h * i + row_h / 2
         cls = "s-model" if key == chosen else ("s-rule" if key == "line" else ("s-base" if key == "mean" else "s-other"))
-        parts.append(t(left - 12, yc + 4, TINY[key] + (" ⭐" if key == chosen else ""),
-                       cls="label strong" if key == chosen else "label", anchor="start", rtl=True))
-        text = f"{TINY[key]}: MAE {m['mae']:.3f}°, ב-95% מההגרלות של ההרצות בין {m['low']:.3f}° ל-{m['high']:.3f}°"
+        parts.append(t(left - 12, yc + 4, TINY[key], cls="label strong" if key == chosen else "label", anchor="start", rtl=True))
+        text = (f"{TINY[key]}: MAE {iso(f'{m['mae']:.3f}°')}\n"
+                f"ב-95% מההגרלות של ההרצות: בין {m['low']:.3f}° ל-{m['high']:.3f}°")
         parts.append(f'<g class="hit"{tip(text)}><rect class="hit-area" x="{left}" y="{yc - row_h / 2:.1f}" '
                      f'width="{width - left - right}" height="{row_h}"/>'
                      f'<line class="whisker {cls}" x1="{x(m["low"]):.1f}" x2="{x(m["high"]):.1f}" y1="{yc:.1f}" y2="{yc:.1f}"/>'
                      f'<circle class="dot {cls}" cx="{x(m["mae"]):.1f}" cy="{yc:.1f}" r="5.5"/></g>')
-        parts.append(t(x(m["high"]) + 8, yc + 4, f"{m['mae']:.3f}°", cls="value", anchor="start"))
+        parts.append(t(x(m["high"]) + 8, yc + 4, f"{m['mae']:.3f}°", cls="value strong" if key == chosen else "value", anchor="start"))
     parts.append(t(left + (width - left - right) / 2, height - 4, "הטעות הממוצעת (MAE) על ה-test, מעלות", cls="title", rtl=True))
     table_rows = [[TINY[k], f"{n['models'][k][scope]['mae']:.3f}°", f"{n['models'][k][scope]['low']:.3f}°",
                    f"{n['models'][k][scope]['high']:.3f}°"] for k in rows]
@@ -559,10 +632,12 @@ def chart_mae(n: dict, scope: str = "all") -> str:
     return figure(f"fig-mae-{scope}", "".join(parts), width, height,
                   f"ה-MAE של כל מודל {scope_text}, והקו סביבו: הטווח שבו הוא יוצא ב-95% מ-{BOOT:,} הגרלות של 45 ההרצות "
                   "(bootstrap). הטווחים חופפים כי יש הרצות קשות וקלות לכולם; את ההשוואה עצמה עושים הרצה מול הרצה, בטבלה.",
-                  small_table(["המודל", "MAE", "2.5%", "97.5%"], table_rows))
+                  small_table(["המודל", "MAE", "2.5%", "97.5%"], table_rows),
+                  legend([("s-model", "המודל שבחרתי", "dot"), ("s-rule", TINY["line"], "dot"), ("s-base", TINY["mean"], "dot"),
+                          ("s-other", "שאר המודלים", "dot")]))
 
 
-COST_CHART = {"left": 56, "plot": 720 - 56 - 140}  # where the ratios sit in chart_cost, for the slider's marker
+COST_CHART = {"left": 56, "plot": 720 - 56 - 158}  # where the ratios sit in chart_cost, for the slider's marker
 
 
 def chart_cost(n: dict) -> str:
@@ -587,14 +662,17 @@ def chart_cost(n: dict) -> str:
         cls = "s-model" if key == n["chosen"] else ("s-rule" if key == "line" else "s-other")
         d = " ".join(f"{'M' if i == 0 else 'L'}{x(lx[i]):.1f},{y(v):.1f}" for i, v in enumerate(n["cost"][key]))
         parts.append(f'<path class="series {cls}" d="{d}"/>')
-        parts.append(t(width - right + 8, ends[key] + 4, f"{TINY[key]} {n['cost'][key][-1]:.3f}°",
+        x_end, y_end = width - right, y(n["cost"][key][-1])  # the name sits where there is room; a thin line ties it to its line
+        parts.append(f'<path class="leader" d="M{x_end + 5:.1f},{y_end:.1f} L{x_end + 15:.1f},{ends[key]:.1f} H{x_end + 21:.1f}"/>')
+        parts.append(f'<circle class="dot {cls}" cx="{x_end:.1f}" cy="{y_end:.1f}" r="4"/>')
+        parts.append(t(x_end + 25, ends[key] + 4, f"{TINY[key]} {n['cost'][key][-1]:.3f}°",
                        cls="end-label strong" if key == n["chosen"] else "end-label", anchor="start"))
     parts.append(f'<g id="cost-marker"><line class="cross" x1="{x(0):.1f}" x2="{x(0):.1f}" y1="{top}" y2="{bottom}"/></g>')
     # the hit areas: one a ratio, with every model's score
     step = (width - left - right) / (len(RATIOS) - 1)
     for i, r in enumerate(RATIOS):
         best = sorted(keys, key=lambda k: n["cost"][k][i])
-        text = f"{ratio_words(r)}: " + " · ".join(f"{TINY[k]} {n['cost'][k][i]:.3f}°" for k in best)
+        text = f"{ratio_words(r)}\n" + "\n".join(f"{TINY[k]}: {iso(f'{n['cost'][k][i]:.3f}°')}" for k in best)
         parts.append(f'<rect class="hit-area col" x="{x(lx[i]) - step / 2:.1f}" y="{top}" width="{step:.1f}" '
                      f'height="{bottom - top}"{tip(text)}/>')
     rows = [[ratio_words(r)] + [f"{n['cost'][k][i]:.3f}°" for k in keys] for i, r in enumerate(RATIOS) if i % 5 == 0]
@@ -679,19 +757,19 @@ def chart_histogram(n: dict) -> str:
     parts.append(t(left - 8, top - 16, "הגרלות", cls="title", anchor="start", rtl=True))
     xr = x(mae)
     parts.append(f'<line class="ref" x1="{xr:.1f}" x2="{xr:.1f}" y1="{top - 8}" y2="{bottom}"/>')
-    parts.append(t(xr + 6, top - 16, f"כל ה-test: {mae:.3f}°", cls="ref-label", anchor="end", rtl=True))
+    parts.append(t(xr + 6, top - 16, f"כל ה-test: {iso(f'{mae:.3f}°')}", cls="ref-label", anchor="end", rtl=True))
     xs = x(n["sample_mae"][n["chosen"]])
     parts.append(f'<g id="hist-live" data-left="{left}" data-width="{plot_w}" data-top-x="{top_x}" data-y="{bottom + 30}"></g>')
     parts.append(f'<circle class="dot ink" cx="{xs:.1f}" cy="{bottom}" r="5.5"{tip(f"30 השורות שבעמוד (seed={SEED_ROWS}): {n["sample_mae"][n["chosen"]]:.3f}°")}/>')
     pcts = [(2.5, "2.5%"), (25, "25%"), (50, "50% (החציון)"), (75, "75%"), (97.5, "97.5%")]
     rows = [[name, f"{np.percentile(spread, p):.3f}°"] for p, name in pcts]
     return figure("fig-hist", "".join(parts), width, height,
-                  f"{DRAWS:,} הגרלות של 30 שורות מה-test, והטעות הממוצעת של המודל בכל אחת. "
-                  f'<span class="key-inline"><i class="key box bar-in"></i>כהה: 95% מההגרלות, בין {n["spread_low"]:.3f}° ל-{n["spread_high"]:.3f}°.</span> '
-                  '<span class="key-inline"><i class="key ref"></i>מקווקו: כל ה-test.</span> '
-                  f'<span class="key-inline"><i class="key dot ink"></i>נקודה: 30 השורות שבעמוד ({n["sample_mae"][n["chosen"]]:.3f}°).</span> '
-                  '<span class="key-inline"><i class="key tick-mark"></i>קווים קטנים מתחת: ההגרלות שלכם (הכפתור בפרק 3).</span>',
-                  small_table(["מההגרלות", "טעו פחות מ-"], rows))
+                  f"{DRAWS:,} הגרלות של 30 שורות מה-test, והטעות הממוצעת של המודל בכל אחת. העמודות המלאות: 95% מההגרלות, "
+                  f"בין {n['spread_low']:.3f}° ל-{n['spread_high']:.3f}°. הקווים הקטנים מתחת לציר: ההגרלות שלכם (הכפתור בפרק 3).",
+                  small_table(["מההגרלות", "טעו פחות מ-"], rows),
+                  legend([("bar-in", "95% מההגרלות", "box"), ("bar-out", "שאר ההגרלות", "box"), ("ref", "כל ה-test", "ref"),
+                          ("ink", f"30 השורות שבעמוד ({n['sample_mae'][n['chosen']]:.3f}°)", "dot"),
+                          ("tick-mark", "ההגרלות שלכם", "tick-mark")]))
 
 
 def chart_funnel(n: dict) -> str:
@@ -716,7 +794,7 @@ def chart_funnel(n: dict) -> str:
         d = " ".join(f"{'M' if i == 0 else 'L'}{x(p['rows']):.1f},{y(p[key]):.1f}" for i, p in enumerate(f))
         parts.append(f'<path class="series thin s-model" d="{d} L{x(n["n"]):.1f},{y(mae):.1f}"/>')
     parts.append(f'<line class="ref" x1="{left}" x2="{width - right}" y1="{y(mae):.1f}" y2="{y(mae):.1f}"/>')
-    parts.append(t(width - right, y(mae) - 8, f"כל ה-test: {mae:.3f}°", cls="ref-label", anchor="start", rtl=True))
+    parts.append(t(width - right, y(mae) - 8, f"כל ה-test: {iso(f'{mae:.3f}°')}", cls="ref-label", anchor="start", rtl=True))
     thirty = next(p for p in f if p["rows"] == ROWS)
     parts.append(f'<line class="mark" x1="{x(ROWS):.1f}" x2="{x(ROWS):.1f}" y1="{y(thirty["high"]):.1f}" y2="{y(thirty["low"]):.1f}"/>')
     parts.append(t(x(ROWS) + 8, y(thirty["high"]) - 2, f"30 שורות: בין {thirty['low']:.3f}° ל-{thirty['high']:.3f}°",
@@ -756,8 +834,9 @@ def chart_speed(n: dict) -> str:
         parts.append(f'<path class="series {cls}" d="{d}"/>')
         parts += [f'<circle class="dot {cls}" cx="{x(i):.1f}" cy="{y(b[key]):.1f}" r="4.5"/>' for i, b in enumerate(bins)]
     for i, b in enumerate(bins):
-        text = (f"{iso(b['speed'] + '°/s')} ({b['share']:.1%} מהשורות, הפיגור הממוצע {b['lag']:.2f}°): "
-                f"{TINY[chosen]} {b[chosen]:.3f}° · הכלל {b['line']:.3f}° · baseline {b['mean']:.3f}°")
+        text = (f"{iso(b['speed'] + '°/s')} ({b['share']:.1%} מהשורות, הפיגור הממוצע {b['lag']:.2f}°)\n"
+                f"{TINY[chosen]}: {iso(f'{b[chosen]:.3f}°')}\n{TINY['line']}: {iso(f'{b['line']:.3f}°')}\n"
+                f"{TINY['mean']}: {iso(f'{b['mean']:.3f}°')}")
         parts.append(f'<rect class="hit-area col" x="{x(i) - slot / 2:.1f}" y="{top}" width="{slot:.1f}" height="{bottom - top}"{tip(text)}/>')
     parts.append(t(left + (width - left - right) / 2, height - 4, "מהירות הפקודה של הכתף, מעלות בשנייה", cls="title", rtl=True))
     rows = [[iso(f"{b['speed']}°/s"), f"{b['share']:.1%}", f"{b['lag']:.2f}°", f"{b[chosen]:.3f}°", f"{b['line']:.3f}°", f"{b['mean']:.3f}°"]
@@ -782,7 +861,8 @@ def chart_runs(n: dict) -> str:
     parts.append(f'<line class="axis" x1="{left}" x2="{width - right}" y1="{bottom}" y2="{bottom}"/>')
     for i, r in enumerate(runs):
         a, b = r[f"mae_{chosen}"], r["mae_line"]
-        text = f"{r['label']}: {TINY[chosen]} {a:.3f}° · הכלל {b:.3f}° · baseline {r['mae_mean']:.3f}° ({r['rows']:,} שורות)"
+        text = (f"{iso(r['label'])} ({r['rows']:,} שורות)\n{TINY[chosen]}: {iso(f'{a:.3f}°')}\n{TINY['line']}: {iso(f'{b:.3f}°')}\n"
+                f"{TINY['mean']}: {iso(f'{r['mae_mean']:.3f}°')}")
         parts.append(f'<g class="hit"{tip(text)}><rect class="hit-area" x="{x(i) - slot / 2:.1f}" y="{top}" width="{slot:.1f}" height="{bottom - top}"/>'
                      f'<line class="stem" x1="{x(i):.1f}" x2="{x(i):.1f}" y1="{y(a):.1f}" y2="{y(b):.1f}"/>'
                      f'<circle class="dot s-rule" cx="{x(i):.1f}" cy="{y(b):.1f}" r="4"/>'
@@ -792,7 +872,7 @@ def chart_runs(n: dict) -> str:
     rows = [[r["label"], f"{r[f'mae_{chosen}']:.3f}°", f"{r['mae_line']:.3f}°", f"{r['mae_mean']:.3f}°", f"{r['rows']:,}"] for r in runs]
     wins = sum(r[f"mae_{chosen}"] < r["mae_line"] for r in runs)
     return figure("fig-runs", "".join(parts), width, height - 24,
-                  f"כל עמודה היא הרצה: הנקודה הכחולה היא הטעות של המודל שבחרתי, הכתומה של הכלל הפשוט. המודל טעה פחות ב-{wins} מתוך {len(runs)} ההרצות.",
+                  f"כל עמודה היא הרצה: הנקודה הצהובה היא הטעות של המודל שבחרתי, הכחולה של הכלל הפשוט. המודל טעה פחות ב-{wins} מתוך {len(runs)} ההרצות.",
                   small_table(["ההרצה", TINY[chosen], "הכלל", "baseline", "שורות"], rows),
                   legend([("s-model", TINY[chosen], "dot"), ("s-rule", TINY["line"], "dot")]))
 
@@ -837,7 +917,7 @@ def chart_learning(n: dict) -> str:
     d = " ".join(f"{'M' if i == 0 else 'L'}{x(c['runs']):.1f},{y(c['mae_all']):.1f}" for i, c in enumerate(curve))
     parts.append(f'<path class="series s-model" d="{d}"/>')
     for c in curve:
-        text = f"{c['runs']:.1f} הרצות לאימון (בממוצע): MAE {c['mae_all']:.3f}°, כשהכתף זזה {c['mae_moving']:.3f}°"
+        text = f"{c['runs']:.1f} הרצות לאימון (בממוצע)\nMAE {iso(f'{c['mae_all']:.3f}°')}, כשהכתף זזה {c['mae_moving']:.3f}°"
         parts.append(f'<g class="hit"{tip(text)}><circle class="hit-area" cx="{x(c["runs"]):.1f}" cy="{y(c["mae_all"]):.1f}" r="14"/>'
                      f'<circle class="dot s-model" cx="{x(c["runs"]):.1f}" cy="{y(c["mae_all"]):.1f}" r="4.5"/></g>')
     end = curve[-1]
@@ -873,7 +953,7 @@ def table_rows(n: dict, scope: str, line: float, full: bool) -> str:
             strong = best_of.get(name) == key and e["kind"] != "baseline"
             return f'<td class="num">{"<strong>" if strong else ""}{text}{"</strong>" if strong else ""}{extra}</td>'
 
-        star = '<span class="star">⭐ נבחר</span> ' if key == chosen else ""
+        star = '<span class="star">נבחר</span> ' if key == chosen else ""
         setting = f'<span class="setting">{ltr(e["setting"])}</span>' if e["setting"] else ""
         row = (f'<tr{cls} data-key="{key}"><th scope="row">{star}{escape(e["name"])}{setting}</th>'
                + cell("mae", deg(m["mae"]), f'<span class="ci"><bdi dir="ltr">{m["low"]:.3f}–{m["high"]:.3f}</bdi></span>')
@@ -886,7 +966,7 @@ def table_rows(n: dict, scope: str, line: float, full: bool) -> str:
             wins = "—" if key == chosen else f"{e['wins']} מתוך 45"
             row += (f'<td class="num full">{deg(m["med"])}</td><td class="num full">{deg(m["p90"])}</td>'
                     f'<td class="num full">{deg(m["p99"])}</td><td class="num full">{deg(m["max"], 2)}</td>'
-                    f'<td class="num full">{signed(m["bias"])}</td><td class="num full">{m["r2"]:.3f}</td>'
+                    f'<td class="num full">{signed(m["bias"])}</td><td class="num full">{f"{m['r2']:.3f}".replace("-", "−")}</td>'
                     f'<td class="num full">{vs}</td><td class="num full">{wins}</td>')
         out.append(row + "</tr>")
     return "".join(out)
@@ -897,8 +977,7 @@ def section_table(n: dict) -> str:
     c = models[chosen]
     base_over_zero = all(models["mean"]["all"]["over"][f"{t:g}"] == 0 for t in LINES)
     return f"""
-<section id="table" class="must" aria-labelledby="h-table">
-  <h2 id="h-table"><span class="n">1</span> ההשוואה: חמישה מודלים מול ה-baseline והכלל הפשוט</h2>
+{opening("table", "must", "1", "ההשוואה: חמישה מודלים מול ה-baseline והכלל הפשוט")}
   <p>כל המספרים על ה-test, כלומר על כל {n["n"]:,} השורות, וכל שורה חוזתה על ידי מודל שלא ראה את ההרצה שלה. המשימה ביקשה שלושה מודלים, והשוויתי חמישה, משלוש משפחות: קו ישר, שכנים קרובים, ועצים (עץ אחד, יער, ועצים בבוסטינג).</p>
   <div class="controls" role="group" aria-label="מה הטבלה מראה">
     <div class="seg" data-control="scope"><span class="seg-label">השורות:</span>
@@ -927,6 +1006,7 @@ def section_table(n: dict) -> str:
   <p class="note">{"ה-baseline אף פעם לא טועה בהערכת יתר: הוא תמיד אומר אותו מספר קטן (" + deg(n["pred"]["pred_mean"].mean(), 2) + " בערך), ולכן כל הטעויות הגדולות שלו הן הערכת חסר. " if base_over_zero else ""}ב-README וב-{ltr("baseline.md")} ה-MAE הוא הממוצע של 5 הקבוצות ({c["fold_mae"]:.4f}° למודל שבחרתי). כאן הוא על כל השורות יחד ({c["all"]["mae"]:.4f}°). כשהכתף זזה ההבדל גדול יותר ({c["fold_mae_moving"]:.3f}° מול {c["moving"]["mae"]:.3f}°), כי השורות של תנועה לא מתחלקות שווה בין הקבוצות. הבחירה יוצאת אותו דבר בשתי הדרכים.</p>
   <div class="swap" data-scope-show="all">{chart_mae(n, "all")}</div>
   <div class="swap" data-scope-show="moving" hidden>{chart_mae(n, "moving")}</div>
+  </div>
 </section>"""
 
 
@@ -964,8 +1044,7 @@ def section_choice(n: dict) -> str:
     ways = "".join(f'<tr{" class=\"chosen\"" if i == 0 else ""}><th scope="row">{escape(a)}</th><td class="num">{deg(b)}</td><td>{escape(cmt)}</td></tr>'
                    for i, (a, b, cmt) in enumerate(bad_ways))
     return f"""
-<section id="choice" class="must" aria-labelledby="h-choice">
-  <h2 id="h-choice"><span class="n">2</span> המודל שבחרתי: {escape(SHORT[chosen])}</h2>
+{opening("choice", "must", "2", "המודל שבחרתי: " + escape(SHORT[chosen]))}
   <p class="lead">הכלל לבחירה נקבע לפני שראיתי את התוצאות: <strong>הטעות הממוצעת הקטנה ביותר על כל השורות, בתנאי שהמודל מנצח גם את הכלל הפשוט כשהכתף זזה.</strong></p>
   <ul class="reasons">
     <li><strong>הטעות הקטנה ביותר:</strong> {deg(c["all"]["mae"])}, פי {times(mean["all"]["mae"], c["all"]["mae"])} פחות מה-baseline ({deg(mean["all"]["mae"])}), ופי {times(line["all"]["mae"], c["all"]["mae"])} פחות מהכלל הפשוט ({deg(line["all"]["mae"])}).</li>
@@ -1000,6 +1079,7 @@ def section_choice(n: dict) -> str:
   </table></div>
   <p class="note">כל השורות בטבלה הזו: אותו מודל ואותה הגדרה, 5 קבוצות. הן מחושבות מחדש ב-{code("scripts/m3_extra.py")}. והרצפה: גם מודל מושלם של 19 הקלטים האלה היה טועה {deg(floor["mae_all"])}, כי ב-{pct(floor["shared_share"], 0)} מהשורות יש שורה אחרת עם אותם 19 קלטים ופיגור אחר.</p>
   {chart_rounds(n)}
+  </div>
 </section>"""
 
 
@@ -1043,13 +1123,12 @@ def rows_table_body(n: dict) -> tuple[str, str, float]:
 def section_rows(n: dict) -> str:
     body, foot, top = rows_table_body(n)
     return f"""
-<section id="rows" class="must" aria-labelledby="h-rows">
-  <h2 id="h-rows"><span class="n">3</span> 30 שורות אקראיות מה-test: מה היה, ומה המודל אמר</h2>
+{opening("rows", "must", "3", "30 שורות אקראיות מה-test: מה היה, ומה המודל אמר")}
   <p>כל שורה היא רגע אחד (1/30 שנייה) בהרצה. <strong>מה היה:</strong> בכמה מעלות הכתף באמת פיגרה אחרי הפקודה. <strong>מה המודל אמר:</strong> החיזוי של מודל שלא ראה את ההרצה הזו. השורות הוגרלו מכל {n["n"]:,} השורות של ה-test, עם seed={SEED_ROWS} שנקבע לפני שראיתי אותן (אותן 30 שורות כמו בגרסה 1), והן ממוינות לפי ההרצה.</p>
   <div class="controls">
     <label class="check"><input type="checkbox" id="show-extra"> להראות גם מה אמרו ה-baseline והכלל הפשוט</label>
-    <button type="button" class="btn" id="draw-30">🎲 להגריל 30 שורות אחרות</button>
-    <button type="button" class="btn ghost" id="back-30" hidden>↩ חזרה ל-30 השורות של ההגשה</button>
+    <button type="button" class="btn" id="draw-30" data-icon="dice">להגריל 30 שורות אחרות</button>
+    <button type="button" class="btn ghost" id="back-30" data-icon="back" hidden>חזרה ל-30 השורות של ההגשה</button>
   </div>
   <p class="readout" id="draw-status" aria-live="polite">אלה 30 השורות של ההגשה (seed={SEED_ROWS}).</p>
   <div class="scroll"><table class="rows" id="rows-table" data-top="{top:g}">
@@ -1064,6 +1143,7 @@ def section_rows(n: dict) -> str:
   </table></div>
   <p class="note">{ltr("show")}: הרצה של ההצגה. {ltr("edge")}: בדיקת קצה, תנועה שנבנתה כדי לדחוק את הזרוע, ושמה אחרי הנקודה. "זזה": הפקודה של הכתף זזה לפחות {MOVING:g}° בשנייה (↑ למעלה, ↓ למטה). שורה צבועה: טעות של יותר מ-{WRONG_BY:g}°. בתמונה הקטנה, הסקאלה מ-0° עד <span id="mini-top">{top:g}</span>°.</p>
   <p id="rows-summary">ב-30 השורות האלה: {n["sample_moving"]} שורות של תנועה, {n["sample_under"]} הערכות חסר ו-{n["sample_over"]} הערכות יתר של יותר מ-{WRONG_BY:g}°.</p>
+  </div>
 </section>"""
 
 
@@ -1083,8 +1163,7 @@ def section_explain(n: dict) -> str:
     w_label = str(w["run"]) if w["test"] == "show" else f'{w["run"]} · {w["test"]}'
     w_index = next(i for i, r in enumerate(n["run_list"]) if r["name"] == w["run"])
     return f"""
-<section id="explain" class="must" aria-labelledby="h-explain">
-  <h2 id="h-explain"><span class="n">4</span> ההסבר: ה-30 מול המספר על כל ה-test</h2>
+{opening("explain", "must", "4", "ההסבר: ה-30 מול המספר על כל ה-test")}
   <div class="scroll"><table class="small">
     <thead><tr><th scope="col"></th><th scope="col">על 30 השורות</th><th scope="col">על כל ה-test ({n["n"]:,} שורות)</th></tr></thead>
     <tbody>{rows}</tbody>
@@ -1102,6 +1181,7 @@ def section_explain(n: dict) -> str:
   <p>ככל שמגרילים יותר שורות, הטווח נסגר: עם 100 שורות בין {deg(f[100]["low"])} ל-{deg(f[100]["high"])}, עם 1,000 בין {deg(f[1000]["low"])} ל-{deg(f[1000]["high"])}, ועם 10,000 בין {deg(f[10000]["low"])} ל-{deg(f[10000]["high"])}. כדי לדעת את הטעות בטווח של ±10% צריך בערך {n["rows_for_10"]:,} שורות, לפי הנוסחה 1.96·σ/√n (σ, הפיזור של הטעות בשורה אחת, הוא {deg(n["sd"])}). לפי אותה נוסחה, ב-30 שורות הטווח הוא ±{deg(half)}, אבל הטווח האמיתי לא סימטרי: הוא נמתח למעלה, כי הטעויות עצמן כאלה.</p>
   {chart_funnel(n)}
   <p class="lead">המסקנה: 30 שורות מראות <em>איך</em> המודל עובד: רוב הזמן כמעט בדיוק, ומדי פעם טעות גדולה. כדי לדעת <em>כמה</em> הוא טועה צריך את כל ה-test, ולכן בטבלה של פרק 1 המספר הוא על כל ה-test.</p>
+  </div>
 </section>"""
 
 
@@ -1120,13 +1200,13 @@ def section_where(n: dict) -> str:
     g = n["analysis"]["errors"]["gravity"]
     hardest = n["analysis"]["new_kind"]["hardest"]
     return f"""
-<section id="where" class="beyond" aria-labelledby="h-where">
-  <h2 id="h-where"><span class="n">א</span> איפה המודל טועה</h2>
+{opening("where", "beyond", "א", "איפה המודל טועה")}
   <p>ב-{pct(still["share"], 0)} מהשורות הכתף כמעט לא זזה (פחות מ-1° בשנייה), ושם המודל טועה רק {deg(still[chosen])}. ככל שהתנועה מהירה יותר הטעות גדלה, עד {deg(fastest[chosen])} מעל {fastest["speed"].replace("+", "")}° בשנייה. בתנועות כאלה יש רק {pct(fastest["share"])} מהשורות, כך שהמודל ראה מעט דוגמאות שלהן. {"בכל טווח מהירות המודל מנצח גם את ה-baseline וגם את הכלל הפשוט." if beats else ""}</p>
   {chart_speed(n)}
   <p>הכובד: כשהכתף מרימה את הזרוע לכיוון זקוף, נגד הכובד, היא מפגרת בממוצע {deg(g["lifting"]["lag"], 2)}, וכשהיא מורידה אותה, {deg(g["lowering"]["lag"], 2)}. המודל אומר {deg(g["lifting"]["predicted"], 2)} ו-{deg(g["lowering"]["predicted"], 2)}: הוא למד את הכובד מהפקודות בלבד, מהזווית ומהכיוון.</p>
   {chart_runs(n)}
   <p>ההרצות הקשות ביותר הן בדיקות קצה שנבנו כדי לדחוק את הזרוע: {", ".join(ltr(h["test"]) for h in hardest[:4])}. כשמחלקים לפי <em>סוג</em> הבדיקה ולא לפי הרצה, כך שהמודל אף פעם לא ראה את סוג התנועה שעליו הוא נבדק, הוא טועה {deg(n["analysis"]["new_kind"]["mae_all"])} (מול {deg(n["models"][chosen]["fold_mae"])}): הוא מחזיק גם בתנועה מסוג חדש.</p>
+  </div>
 </section>"""
 
 
@@ -1139,8 +1219,7 @@ def section_run(n: dict) -> str:
                        for i, r in enumerate(runs) if r["source"] == source)
         options.append(f'<optgroup label="{title}">{opts}</optgroup>')
     return f"""
-<section id="run" class="beyond" aria-labelledby="h-run">
-  <h2 id="h-run"><span class="n">ב</span> הרצה אחת, רגע אחרי רגע</h2>
+{opening("run", "beyond", "ב", "הרצה אחת, רגע אחרי רגע")}
   <p>בחרו הרצה, ותראו כל 1/30 שנייה שלה: מה שנמדד מול מה שהמודל אמר, ממודל שלא ראה את ההרצה הזו. מתחת: הפקודה של הכתף, כדי לראות מתי היא זזה. (בפעם הראשונה נטען קובץ של כל שורות ה-test, {ROWS_SIZE_PLACEHOLDER}.)</p>
   <div class="controls">
     <label class="field">ההרצה <select id="run-select">{"".join(options)}</select></label>
@@ -1150,11 +1229,14 @@ def section_run(n: dict) -> str:
   </div>
   <p class="readout" id="run-stats" aria-live="polite"></p>
   <figure class="chart live" id="fig-run">
+    <div class="screen">
     {legend([("s-measured", "מה שנמדד", "line"), ("s-model", "מה שהמודל אמר", "line"), ("s-rule", "הכלל הפשוט", "line")])}
     <div class="plot"><svg id="run-chart" viewBox="0 0 720 260" role="img" aria-label="הפיגור שנמדד והחיזוי, לאורך ההרצה" dir="ltr"></svg></div>
-    <div class="plot"><svg id="run-command" viewBox="0 0 720 150" role="img" aria-label="הפקודה של הכתף לאורך ההרצה" dir="ltr"></svg></div>
+    <div class="plot"><svg id="run-command" viewBox="0 0 720 156" role="img" aria-label="הפקודה של הכתף לאורך ההרצה" dir="ltr"></svg></div>
+    </div>
     <figcaption>למעלה: הפיגור של הכתף, מעלות. למטה: הפקודה של הכתף, מעלות. הזיזו את העכבר (או את האצבע) על הגרף כדי לראות כל רגע.</figcaption>
   </figure>
+  </div>
 </section>"""
 
 
@@ -1167,10 +1249,9 @@ def section_live(n: dict) -> str:
     nodes = sum(len(p[0].nodes) for p in n["model"][-1]._predictors)
     low, high = int(n["low"]), int(n["high"])
     return f"""
-<section id="live" class="beyond" aria-labelledby="h-live">
-  <h2 id="h-live"><span class="n">ג</span> המודל רץ כאן, בתוך העמוד</h2>
+{opening("live", "beyond", "ג", "המודל רץ כאן, בתוך העמוד")}
   <p>בלי שרת ובלי Python: {trees} העצים של המודל ({nodes:,} צמתים) נשמרו בקובץ קטן ({MODEL_SIZE_PLACEHOLDER}), והדפדפן מחשב איתם את החיזוי. וקטור של {len(FEATURES)} מספרים נכנס, ומספר אחד יוצא, בדיוק כמו באפליקציה. כמו באפליקציה, החיזוי הוא לזרוע בלי משא בצבת.</p>
-  <p class="check-line" id="live-check" aria-live="polite">⏳ המודל ייטען כשתגיעו לכאן.</p>
+  <p class="check-line" id="live-check" data-state="wait" aria-live="polite">המודל ייטען כשתגיעו לכאן.</p>
   <h3>מתכננים תנועה של הכתף</h3>
   <p class="note">שאר המפרקים נשארים בתנוחה הרגילה שלהם (החציון של כל מפרק בנתונים). המהירות עולה ויורדת במשך 0.2 שנייה, כמו בתנועות של Dummy.</p>
   <div class="controls sliders">
@@ -1186,10 +1267,12 @@ def section_live(n: dict) -> str:
   </div>
   <p class="readout" id="live-words" aria-live="polite"></p>
   <figure class="chart live" id="fig-live">
+    <div class="screen">
     {legend([("s-model", "הפיגור הצפוי", "line"), ("s-model", "הטווח, 8 פעמים מתוך 10", "box"), ("s-command", "הפקודה של הכתף", "line")])}
     <div class="plot"><svg id="live-chart" viewBox="0 0 720 240" role="img" aria-label="הפיגור הצפוי בתנועה המתוכננת" dir="ltr"></svg></div>
-    <div class="plot"><svg id="live-command" viewBox="0 0 720 130" role="img" aria-label="הפקודה של הכתף בתנועה המתוכננת" dir="ltr"></svg></div>
-    <figcaption>הקו הכחול: החיזוי, כל 1/30 שנייה. האזור הצבוע סביבו: הטווח שבו הפיגור צפוי ליפול 8 פעמים מתוך 10 (בהרצות שהמודל לא ראה, {pct(info["band"]["all"], 0)} מהפיגורים נפלו בטווח כזה). למטה: הפקודה.</figcaption>
+    <div class="plot"><svg id="live-command" viewBox="0 0 720 138" role="img" aria-label="הפקודה של הכתף בתנועה המתוכננת" dir="ltr"></svg></div>
+    </div>
+    <figcaption>הקו הצהוב: החיזוי, כל 1/30 שנייה. האזור הצבוע סביבו: הטווח שבו הפיגור צפוי ליפול 8 פעמים מתוך 10 (בהרצות שהמודל לא ראה, {pct(info["band"]["all"], 0)} מהפיגורים נפלו בטווח כזה). למטה: הפקודה.</figcaption>
   </figure>
   <h3>יועץ המהירות: הכי מהר שאפשר, בלי לעבור סף</h3>
   <p>לאותה תנועה, בכל מהירות מ-2° עד 60° בשנייה: הפיגור הגדול ביותר הצפוי, והקצה העליון של הטווח. בוחרים סף, והיועץ מוצא את המהירות הגבוהה ביותר שעוד נשארת מתחתיו (וגם כל מהירות איטית ממנה).</p>
@@ -1202,14 +1285,17 @@ def section_live(n: dict) -> str:
     <div class="tile"><div class="v" id="t-time">—</div><div class="l">משך התנועה במהירות הראשונה</div></div>
   </div>
   <figure class="chart live" id="fig-advisor">
+    <div class="screen">
     {legend([("s-model", "הפיגור הגדול ביותר הצפוי", "line"), ("s-base", "הקצה העליון של הטווח", "line"), ("ref", "הסף", "ref")])}
-    <div class="plot"><svg id="advisor-chart" viewBox="0 0 720 230" role="img" aria-label="הפיגור הצפוי לפי מהירות התנועה" dir="ltr"></svg></div>
+    <div class="plot"><svg id="advisor-chart" viewBox="0 0 720 238" role="img" aria-label="הפיגור הצפוי לפי מהירות התנועה" dir="ltr"></svg></div>
+    </div>
     <figcaption>לכל מהירות, אותה תנועה בדיוק. מעל {FEW_ABOVE}° בשנייה כמעט אין דוגמאות בנתונים ({pct(n["few"])} מהתנועות), ולכן שם העקומה פחות אמינה.</figcaption>
   </figure>
   <details class="vector" id="live-vector-wrap" open>
     <summary>הווקטור שנכנס למודל ברגע של הפיגור הגדול ביותר, והמספר שיצא</summary>
     <div class="scroll"><table class="small" id="live-vector"><thead><tr><th scope="col">הקלט</th><th scope="col">השם בקוד</th><th scope="col">הערך</th></tr></thead><tbody></tbody></table></div>
   </details>
+  </div>
 </section>"""
 
 
@@ -1221,7 +1307,8 @@ def section_future(n: dict) -> str:
     groups = ["later", "right", "teleop", "cart"]
     names = after["group_names"]
     order = ["mean", "line", "ridge", "knn", "tree", "forest", chosen]
-    head = "".join(f'<th scope="col">{escape(TINY[k])}{" ⭐" if k == chosen else ""}</th>' for k in order)
+    head = "".join(f'<th scope="col"{" class=\"chosen-col\"" if k == chosen else ""}>{escape(TINY[k])}'
+                   f'{"<span class=\"sub\"><span class=\"star\">נבחר</span></span>" if k == chosen else ""}</th>' for k in order)
     minutes = {g["group"]: g["minutes"] for g in after["groups"]}
 
     def row(title, data, rows, runs, extra=""):
@@ -1231,10 +1318,12 @@ def section_future(n: dict) -> str:
         cells = "".join(
             f'<td class="num{" win" if k == best else ""}{" chosen-col" if k == chosen else ""}">'
             f'{"<strong>" if k == best else ""}{deg(data[k]["mae_all"])}{"</strong>" if k == best else ""}</td>' for k in order)
-        status = ("✅ מחזיק" if data[chosen]["mae_all"] < data["line"]["mae_all"] * 0.8 else
-                  ("⛔ נכשל: גרוע מה-baseline" if data[chosen]["mae_all"] > data["mean"]["mae_all"] else "⚠️ חלש"))
-        return (f'<tr{extra}><th scope="row">{escape(title)}<span class="setting">{runs} הרצות · {rows:,} שורות</span></th>{cells}'
-                f'<td>{status}{" · " + escape(TINY[base_best]) + " הכי טוב" if base_best in ("mean", "line") else ""}</td></tr>')
+        held = (state("good", "מחזיק") if data[chosen]["mae_all"] < data["line"]["mae_all"] * 0.8 else
+                (state("bad", "נכשל") + '<span class="sub">גרוע מה-baseline</span>' if data[chosen]["mae_all"] > data["mean"]["mae_all"]
+                 else state("warn", "חלש")))
+        best_note = f'<span class="sub">{escape(TINY[base_best])} הכי טוב כאן</span>' if base_best in ("mean", "line") else ""
+        return (f'<tr{extra}><th scope="row">{escape(title)}<span class="setting">{runs} הרצות, {rows:,} שורות</span></th>{cells}'
+                f'<td>{held}{best_note}</td></tr>')
 
     body = "".join(row(names[g], fut["groups"][g], fut["groups"][g][chosen]["rows"], fut["groups"][g]["runs"]) for g in groups)
     body += row("כל 24 ההרצות", fut["all"], fut["all"][chosen]["rows"], sum(fut["groups"][g]["runs"] for g in groups), ' class="total"')
@@ -1249,8 +1338,7 @@ def section_future(n: dict) -> str:
     best_teleop = min((k for k in order if k not in ("mean", "line")), key=lambda k: teleop[k]["mae_all"])
     best_all = min((k for k in order if k not in ("mean", "line")), key=lambda k: fut["all"][k]["mae_all"])
     return f"""
-<section id="future" class="beyond" aria-labelledby="h-future">
-  <h2 id="h-future"><span class="n">ד</span> אחרי האימון: test על העתיד</h2>
+{opening("future", "beyond", "ד", "אחרי האימון: test על העתיד")}
   <p>המודל למד מ-45 הרצות מ-10 ו-11 בנובמבר, כולן על אותו שולחן ועם הזרוע השמאלית. Dummy המשיך לעבוד: עוד הצגות, הזרוע הימנית, teleop, ובדצמבר שתי הזרועות על העגלה. 24 ההרצות האלה ({fut["all"][chosen]["rows"]:,} שורות, {sum(minutes.values()):.0f} דקות) הן test אמיתי על העתיד: אף מודל לא ראה אותן, ושום דבר במודלים לא שונה בגללן. כל חמשת המודלים וה-baseline והכלל למדו מאותן 45 הרצות.</p>
   <div class="scroll"><table class="compare future">
     <thead><tr><th scope="col">ההרצות</th>{head}<th scope="col">המודל שבחרתי</th></tr></thead>
@@ -1264,6 +1352,7 @@ def section_future(n: dict) -> str:
     <li><strong>איך יודעים שזה קורה:</strong> שומר איטי, הממוצע של (מה שנמדד פחות מה שנחזה) ב-10 השניות האחרונות, עם קו של {deg(after["watch"]["line"], 2)} שנקבע מההצגות של האימון בלבד. הוא תפס {"את כל " + str(len(cart_runs)) if len(caught) == len(cart_runs) else f"{len(caught)} מתוך {len(cart_runs)}"} ההרצות על העגלה, אחרי {min(caught):.0f} עד {max(caught):.0f} שניות.</li>
     <li><strong>מה יתקן:</strong> אימון מחדש עם קלט עשרים, הצד שממנו הגיעה הכתף, ועם ההרצה הראשונה על העגלה: על ההרצה השנייה על העגלה הוא טועה {deg(best_fix["cart_all"])} במקום {deg(retrain["frozen"]["cart_all"])}. ההחלטה להחליף מודל היא של הצוות, ולכן באפליקציה עדיין רץ המודל של M3.</li>
   </ul>
+  </div>
 </section>"""
 
 
@@ -1271,12 +1360,12 @@ def section_inside(n: dict) -> str:
     imp = n["analysis"]["importance"]
     lc = n["analysis"]["learning_curve"]
     return f"""
-<section id="inside" class="beyond" aria-labelledby="h-inside">
-  <h2 id="h-inside"><span class="n">ה</span> מה המודל למד</h2>
+{opening("inside", "beyond", "ה", "מה המודל למד")}
   <p>המודל מסתכל בעיקר על <strong>{escape(imp[0]["group"])}</strong>: כשמערבבים את הקלטים האלה בין השורות, הטעות גדלה ב-{deg(imp[0]["all"])}. אחריהם {escape(imp[1]["group"])} (+{imp[1]["all"]:.3f}°) ו{escape(imp[2]["group"])} (+{imp[2]["all"]:.3f}°). {escape(imp[3]["group"])} נראית לא חשובה (+{imp[3]["all"]:.3f}°), אבל רק כי {escape(imp[0]["group"])} כבר אומרים כמעט אותו דבר: כשמערבבים אחת מהן, השנייה מחפה עליה.</p>
   {chart_importance(n)}
   <p>עוד נתונים יעזרו: עם {lc[0]["runs"]:.0f} הרצות לאימון המודל טועה {deg(lc[0]["mae_all"])}, ועם {lc[-1]["runs"]:.0f} הרצות {deg(lc[-1]["mae_all"])}, והקו עוד יורד.</p>
   {chart_learning(n)}
+  </div>
 </section>"""
 
 
@@ -1290,8 +1379,7 @@ def section_reproduce(n: dict) -> str:
     file_rows = "".join(f'<tr><td>{code(p)}</td><td><code dir="ltr" class="hash">{h[:16]}…</code></td></tr>' for p, h in files)
     v = info["versions"]
     return f"""
-<section id="reproduce" class="beyond" aria-labelledby="h-reproduce">
-  <h2 id="h-reproduce"><span class="n">ו</span> לשחזר כל מספר</h2>
+{opening("reproduce", "beyond", "ו", "לשחזר כל מספר")}
   <p>שום מספר בעמוד לא הוקלד ביד. כל מספר מחושב על ידי סקריפט מהקבצים שהסקריפטים הקודמים כתבו, ובדיקה אוטומטית נכשלת אם העמוד לא מעודכן. מהתיקייה הראשית של הריפו:</p>
 <pre dir="ltr"><code>.venv/bin/python scripts/train_m3.py        # 5 models, 5 folds by run, nested settings (~5 min)
 .venv/bin/python scripts/analyze_m3.py      # run-by-run wins, the floor, curves, importance (~2 min)
@@ -1308,7 +1396,12 @@ def section_reproduce(n: dict) -> str:
       <li>המודל: {code(info["algorithm"])} עם {code(info["setting"])}. {len(FEATURES)} קלטים. אומן ב-{info["trained_on"]}.</li>
     </ul></div>
   </div>
+  </div>
 </section>"""
+
+
+NAV = {"table": "ההשוואה", "choice": "הבחירה", "rows": "30 שורות", "explain": "ההסבר", "where": "איפה טועה",
+       "run": "הרצה אחת", "live": "המודל חי", "future": "העתיד", "inside": "מה למד", "reproduce": "שחזור"}  # the bar at the top
 
 
 def section_head(n: dict) -> str:
@@ -1317,31 +1410,45 @@ def section_head(n: dict) -> str:
     lk = f"{WRONG_BY:g}"
     wrong = c["under"][lk] + c["over"][lk]
     return f"""
-<header class="top">
-  <div class="bar"><p class="eyebrow">וייב קודינג עם קלוד · אוניברסיטת אריאל · אבן דרך M3 · איתן ג'וסף (לבד, בכל התפקידים)</p>
-    <button type="button" class="theme" id="theme" aria-label="בהיר או כהה">◐</button></div>
-  <h1>{ltr("Dummy Arm Watch")}: מודל שחוזה בכמה מעלות הכתף של הזרוע תפגר אחרי הפקודה</h1>
-  <p class="lead">הזרוע של Dummy מגיעה לכל פקודה קצת באיחור. המודל מקבל רק את הפקודות, שידועות עוד לפני שהזרוע זזה, וחוזה בכמה מעלות הכתף תהיה מאחור, 30 פעמים בשנייה. העמוד הזה הוא ההגשה של M3: ארבעת הדברים שהמשימה מבקשת, ואחריהם הבדיקות שעשיתי מעבר לזה.</p>
-  <ul class="links">
-    <li><a href="{APP}">האפליקציה</a></li><li><a href="{REPO}">הקוד ב-GitHub</a></li><li><a href="{CARD}">כרטיס המודל</a></li><li><a href="{BASELINE_MD}">{ltr("baseline.md")}</a></li>
-  </ul>
-  <div class="tiles">
-    <div class="tile main"><div class="v">{deg(c["mae"])}</div><div class="l">הטעות הממוצעת של המודל שבחרתי, על ה-test</div></div>
-    <div class="tile"><div class="v">פי {times(mean["mae"], c["mae"])}</div><div class="l">פחות מה-baseline, שתמיד אומר את הממוצע ({deg(mean["mae"])})</div></div>
-    <div class="tile"><div class="v">פי {times(line["mae"], c["mae"])}</div><div class="l">פחות מהכלל הפשוט של 2.12 ({deg(line["mae"])})</div></div>
-    <div class="tile"><div class="v">{pct(wrong)}</div><div class="l">מהשורות טעה ביותר מ-{WRONG_BY:g}°: {pct(c["under"][lk])} חסר, {pct(c["over"][lk])} יתר</div></div>
-  </div>
-  <div class="sentence" aria-label="השאלה במשפט אחד">
-    <h2 class="small-h">השאלה במשפט אחד (מפגש 8)</h2>
-    <dl>
-      <div><dt>מי שואל</dt><dd>מי שמפעיל את Dummy, ותוכנת הבטיחות שלו.</dd></div>
-      <div><dt>מה הוא רוצה לדעת</dt><dd>בכמה מעלות הכתף תהיה מאחורי הפקודה.</dd></div>
-      <div><dt>מתי</dt><dd>לפני שהתנועה יוצאת, 30 פעמים בשנייה. המודל רואה רק את הפקודות של 0.2 השניות האחרונות.</dd></div>
-      <div><dt>מה יעשה עם זה</dt><dd>יאט תנועה שתפגר יותר מדי, ויקבל התראה כשהזרוע מפגרת הרבה יותר ממה שנחזה: תקיעה, עומס או drift.</dd></div>
-      <div><dt>ה-baseline</dt><dd>לחזות תמיד את הממוצע ({deg(mean["mae"])}), וגם הכלל הפשוט: קו ישר על מהירות הפקודה ({deg(line["mae"])}).</dd></div>
-    </dl>
+<header class="hero">
+  <div class="wrap">
+    <div class="hero-bar">
+      <p class="wordmark" dir="ltr">Dummy Arm Watch</p>
+      <ul class="hero-links">
+        <li><a href="{APP}">האפליקציה</a></li><li><a href="{REPO}">הקוד ב-GitHub</a></li><li><a href="{CARD}">כרטיס המודל</a></li><li><a href="{BASELINE_MD}">{ltr("baseline.md")}</a></li>
+      </ul>
+      <button type="button" class="theme" id="theme" aria-label="בהיר או כהה"></button>
+    </div>
+    <div class="hero-grid">
+      <div class="hero-text">
+        <p class="who">אבן דרך M3 בקורס וייב קודינג עם קלוד, אוניברסיטת אריאל. איתן ג'וסף (לבד, בכל התפקידים).</p>
+        <h1><span class="vh">{ltr("Dummy Arm Watch")}: </span>מודל שחוזה בכמה מעלות הכתף של הזרוע תפגר אחרי הפקודה</h1>
+        <p class="lead">הזרוע של Dummy מגיעה לכל פקודה קצת באיחור. המודל מקבל רק את הפקודות, שידועות עוד לפני שהזרוע זזה, וחוזה בכמה מעלות הכתף תהיה מאחור, 30 פעמים בשנייה. העמוד הזה הוא ההגשה של M3: ארבעת הדברים שהמשימה מבקשת, ואחריהם הבדיקות שעשיתי מעבר לזה.</p>
+      </div>{chart_hero(n)}
+    </div>
+    <div class="stats">
+      <div class="main"><div class="v">{deg(c["mae"])}</div><div class="l">הטעות הממוצעת של המודל שבחרתי, על ה-test</div></div>
+      <div><div class="v">פי {times(mean["mae"], c["mae"])}</div><div class="l">פחות מה-baseline, שתמיד אומר את הממוצע ({deg(mean["mae"])})</div></div>
+      <div><div class="v">פי {times(line["mae"], c["mae"])}</div><div class="l">פחות מהכלל הפשוט של 2.12 ({deg(line["mae"])})</div></div>
+      <div><div class="v">{pct(wrong)}</div><div class="l">מהשורות טעה ביותר מ-{WRONG_BY:g}°: {pct(c["under"][lk])} חסר, {pct(c["over"][lk])} יתר</div></div>
+    </div>
   </div>
 </header>"""
+
+
+def section_sentence(n: dict) -> str:
+    mean, line = n["models"]["mean"]["all"], n["models"]["line"]["all"]
+    return f"""
+<div class="sentence" role="group" aria-labelledby="h-sentence">
+  <h2 class="small-h" id="h-sentence">השאלה במשפט אחד (מפגש 8)</h2>
+  <dl>
+    <div><dt>מי שואל</dt><dd>מי שמפעיל את Dummy, ותוכנת הבטיחות שלו.</dd></div>
+    <div><dt>מה הוא רוצה לדעת</dt><dd>בכמה מעלות הכתף תהיה מאחורי הפקודה.</dd></div>
+    <div><dt>מתי</dt><dd>לפני שהתנועה יוצאת, 30 פעמים בשנייה. המודל רואה רק את הפקודות של 0.2 השניות האחרונות.</dd></div>
+    <div><dt>מה יעשה עם זה</dt><dd>יאט תנועה שתפגר יותר מדי, ויקבל התראה כשהזרוע מפגרת הרבה יותר ממה שנחזה: תקיעה, עומס או drift.</dd></div>
+    <div><dt>ה-baseline</dt><dd>לחזות תמיד את הממוצע ({deg(mean["mae"])}), וגם הכלל הפשוט: קו ישר על מהירות הפקודה ({deg(line["mae"])}).</dd></div>
+  </dl>
+</div>"""
 
 
 def section_brief(n: dict) -> str:
@@ -1352,24 +1459,27 @@ def section_brief(n: dict) -> str:
             ("explain", "4", "ההסבר: ה-30 מול המספר על כל ה-test")]
     beyond = [("where", "א", "איפה המודל טועה"), ("run", "ב", "הרצה אחת, רגע אחרי רגע"), ("live", "ג", "המודל רץ בתוך העמוד"),
               ("future", "ד", "test על העתיד: 24 הרצות אחרי האימון"), ("inside", "ה", "מה המודל למד"), ("reproduce", "ו", "לשחזר כל מספר")]
-    m = "".join(f'<li><a href="#{a}"><span class="n">{b}</span>{c}</a> <span class="ok" aria-label="יש">✓</span></li>' for a, b, c in must)
-    b = "".join(f'<li><a href="#{a}"><span class="n">{x}</span>{c}</a></li>' for a, x, c in beyond)
+    m = "".join(f'<li><a href="#{a}"><span class="n">{b}</span> <span class="t">{c}</span></a><span class="ok">יש</span></li>' for a, b, c in must)
+    b = "".join(f'<li><a href="#{a}"><span class="n">{x}</span> <span class="t">{c}</span></a></li>' for a, x, c in beyond)
+    bar = lambda items: "".join(f'<a href="#{a}"><b>{x}</b> {NAV[a]}</a>' for a, x, _ in items)  # noqa: E731
     return f"""
 <nav class="brief" aria-label="מה המשימה ביקשה, ואיפה זה בעמוד">
   <div><h2 class="small-h">מה המשימה ביקשה</h2><ol class="toc">{m}</ol>
     <p class="note">{"הכלל הפשוט מ-2.12 לא ניצח אף אחד מהמודלים, ולכן מגישים מודל." if rule_beaten else "הכלל הפשוט ניצח: מגישים את הכלל."}</p></div>
   <div><h2 class="small-h">ומעבר לזה</h2><ol class="toc beyond">{b}</ol></div>
 </nav>
-<nav class="sticky" aria-label="ניווט בעמוד"><a href="#table">1</a><a href="#choice">2</a><a href="#rows">3</a><a href="#explain">4</a><span class="sep"></span><a href="#where">א</a><a href="#run">ב</a><a href="#live">ג</a><a href="#future">ד</a><a href="#inside">ה</a><a href="#reproduce">ו</a></nav>"""
+<nav class="sticky" aria-label="ניווט בעמוד"><div class="nav-in">{bar(must)}<span class="sep"></span>{bar(beyond)}</div><span class="progress" aria-hidden="true"></span></nav>"""
 
 
 def section_method(n: dict) -> str:
     return f"""
 <section class="method" aria-labelledby="h-method">
+  <div class="sec">
   <h2 id="h-method" class="small-h">מה זה ה-test כאן</h2>
   <p>יש {n["n"]:,} שורות, כל אחת רגע של 1/30 שנייה, מ-{n["runs"]} הרצות של הזרוע. חילקתי את ההרצות ל-5 קבוצות. בכל פעם מודל למד מ-4 קבוצות ונבדק על החמישית, שאת ההרצות שלה לא ראה. גם ההגדרות של כל מודל (למשל כמה עלים יש לעץ) נבחרו בתוך 4 הקבוצות בלבד. כך כל שורה קיבלה חיזוי ממודל שלא ראה את ההרצה שלה, וכל השורות יחד הן ה-test.</p>
   <p>החלוקה היא לפי הרצה ולא לפי שורה: שורות סמוכות באותה הרצה כמעט זהות, ומודל שראה אחת מהן "מכיר" את השנייה. בפרק 2 רואים כמה זה היה מייפה את התוצאה.</p>
   {chart_folds(n)}
+  </div>
 </section>"""
 
 
@@ -1412,35 +1522,45 @@ def page(n: dict, rows_size: int, model_size: int) -> str:
     js = JS_FILE.read_text(encoding="utf-8")
     data = json.dumps(page_data(n), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     body = "".join([
-        section_head(n), section_brief(n), section_method(n), section_table(n), section_choice(n), section_rows(n),
+        section_sentence(n), section_brief(n), section_method(n), section_table(n), section_choice(n), section_rows(n),
         section_explain(n),
-        '<div class="divider" role="separator"><span>מעבר למבוקש</span></div>',
+        '\n<div class="band"><div class="wrap"><p class="band-t">מעבר למבוקש</p>'
+        '<p>פרקים א עד ו: מה שבדקתי אחרי ארבעת הדברים שהמשימה ביקשה.</p></div></div>',
         section_where(n), section_run(n), section_live(n), section_future(n), section_inside(n), section_reproduce(n),
     ])
     body = body.replace(ROWS_SIZE_PLACEHOLDER, f"{rows_size / 1e6:.1f} MB").replace(MODEL_SIZE_PLACEHOLDER, f"{model_size / 1e3:.0f} KB")
-    return f"""<!doctype html>
+    html = f"""<!doctype html>
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dummy Arm Watch · M3: מודל שחוזה את הפיגור של הכתף (גרסה 2)</title>
+<title>Dummy Arm Watch, M3: מודל שחוזה את הפיגור של הכתף (גרסה 2)</title>
 <meta name="description" content="M3 של איתן ג'וסף בקורס וייב קודינג עם קלוד: חמישה מודלים מול ה-baseline והכלל הפשוט, הבחירה, 30 שורות מה-test וההסבר, ומעבר לזה: test על העתיד, והמודל עצמו רץ בעמוד.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3c300">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23f3c300'/%3E%3Cpath d='M5 21c4 0 4-10 8-10s4 6 7 6 3-3 7-3' fill='none' stroke='%231d1d1f' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Hebrew:wdth,wght@62.5..100,100..900&amp;display=swap">
 <script>try{{var m=localStorage.getItem("m3-theme");if(m)document.documentElement.dataset.theme=m}}catch(e){{}}</script>
 <style>{css}</style>
 </head>
 <body>
 <div class="tip" id="tip" role="tooltip" hidden></div>
+{section_head(n)}
 <main>
 {body}
-<footer>
-  <p>גרסה 2 של העמוד. כל מספר בו מחושב על ידי {code("scripts/m3_page_v2.py")} מהקבצים שכתבו הסקריפטים של M3, ובדיקה אוטומטית ({code("tests/test_m3_page_v2.py")}) מוודאת שהעמוד ושני קובצי הנתונים שלו מעודכנים, ושהמודל שבעמוד חוזה בדיוק כמו המודל השמור. <a href="../">גרסה 1 של העמוד</a>, הקצרה, עדיין כאן.</p>
-</footer>
 </main>
+<footer class="foot"><div class="wrap">
+  <p>גרסה 2 של העמוד. כל מספר בו מחושב על ידי {code("scripts/m3_page_v2.py")} מהקבצים שכתבו הסקריפטים של M3, ובדיקה אוטומטית ({code("tests/test_m3_page_v2.py")}) מוודאת שהעמוד ושני קובצי הנתונים שלו מעודכנים, ושהמודל שבעמוד חוזה בדיוק כמו המודל השמור. <a href="../">גרסה 1 של העמוד</a>, הקצרה, עדיין כאן.</p>
+</div></footer>
 <script id="page-data" type="application/json">{data}</script>
 <script>{js}</script>
 </body>
 </html>
 """
+    # "ה-baseline", "ב-README": a Hebrew prefix, a hyphen and a Latin word are one word, never broken after the hyphen.
+    return re.sub(r"(?<=[\u05d0-\u05ea])-(?=[A-Za-z]|<(?:bdi|code)\b)", "-\u2060", html)
 
 
 @functools.lru_cache(maxsize=1)

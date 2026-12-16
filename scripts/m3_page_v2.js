@@ -108,7 +108,8 @@ if (typeof document !== "undefined") (() => {
   // ------------------------------------------------------------------------------------------ formatting
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const fix = (x, p) => x.toFixed(p).replace("-", "−");
-  const deg = (x, p = 3) => (x < 0 ? `<bdi dir="ltr">${fix(x, p)}°</bdi>` : `${fix(x, p)}°`);
+  // a number with its degree sign is one piece in a Hebrew line (after a Latin word a bare number would be read before the word)
+  const deg = (x, p = 3) => `\u2066${fix(x, p)}°\u2069`;
   const signed = (x, p = 3) => `<bdi dir="ltr">${x >= 0 ? "+" : ""}${fix(x, p)}°</bdi>`;
   const pct = (x, p = 1) => `${(100 * x).toFixed(p)}%`;
   const plain = (x, p = 2) => `${LRI}${fix(x, p)}°${PDI}`; // for text that is not HTML (the tooltip)
@@ -159,17 +160,30 @@ if (typeof document !== "undefined") (() => {
   addEventListener("scroll", () => { if (tipFor) hideTip(); }, { passive: true });
 
   // ------------------------------------------------------------------------------------------ where am I
-  const navLinks = $$("nav.sticky a");
+  const navLinks = $$("nav.sticky a"), navBox = $(".nav-in");
+  const inView = new Set(); // the chapters that cross the reading line now (none above the first one, or between two)
   const spy = new IntersectionObserver(entries => {
-    for (const en of entries) {
-      if (!en.isIntersecting) continue;
-      navLinks.forEach(a => {
-        if (a.getAttribute("href") === `#${en.target.id}`) a.setAttribute("aria-current", "true");
-        else a.removeAttribute("aria-current");
-      });
-    }
+    for (const en of entries) { if (en.isIntersecting) inView.add(en.target.id); else inView.delete(en.target.id); }
+    let current = null;
+    navLinks.forEach(a => {
+      if (!current && inView.has(a.getAttribute("href").slice(1))) { current = a; a.setAttribute("aria-current", "true"); }
+      else a.removeAttribute("aria-current");
+    });
+    if (!current) return;
+    // on a narrow screen the bar scrolls sideways: bring the current chapter into view (only the bar moves)
+    const r = current.getBoundingClientRect(), b = navBox.getBoundingClientRect();
+    if (r.left < b.left || r.right > b.right) navBox.scrollBy({ left: r.left - b.left - (b.width - r.width) / 2 });
   }, { rootMargin: "-35% 0px -60% 0px" });
   navLinks.forEach(a => { const s = document.getElementById(a.getAttribute("href").slice(1)); if (s) spy.observe(s); });
+  const progressBar = $(".progress");
+  let progressQueued = false;
+  function showProgress() {
+    progressQueued = false;
+    const max = root.scrollHeight - innerHeight;
+    progressBar.style.setProperty("--p", max > 0 ? Math.min(1, Math.max(0, scrollY / max)).toFixed(4) : "0");
+  }
+  addEventListener("scroll", () => { if (!progressQueued) { progressQueued = true; requestAnimationFrame(showProgress); } }, { passive: true });
+  showProgress();
 
   // ------------------------------------------------------------------------------------------ 1. the table
   const state = { scope: "all", line: String(D.wrongBy) };
@@ -185,7 +199,7 @@ if (typeof document !== "undefined") (() => {
         const strong = bestOf[name] === e.key && e.kind !== "baseline";
         return `<td class="num">${strong ? "<strong>" : ""}${text}${strong ? "</strong>" : ""}${extra}</td>`;
       };
-      const star = e.chosen ? '<span class="star">⭐ נבחר</span> ' : "";
+      const star = e.chosen ? '<span class="star">נבחר</span> ' : "";
       const setting = e.setting ? `<span class="setting"><bdi dir="ltr">${esc(e.setting)}</bdi></span>` : "";
       const vs = e.chosen ? "—" : `${signed(m.diff)}<span class="ci">${signed(m.diff_low)} עד ${signed(m.diff_high)}</span>`;
       const wins = e.chosen ? "—" : `${e.wins} מתוך 45`;
@@ -193,7 +207,7 @@ if (typeof document !== "undefined") (() => {
         + cell("mae", deg(m.mae), `<span class="ci"><bdi dir="ltr">${m.low.toFixed(3)}–${m.high.toFixed(3)}</bdi></span>`)
         + cell("rmse", deg(m.rmse)) + cell("under", pct(m.under[lk])) + cell("over", pct(m.over[lk]))
         + `<td class="num full">${deg(m.med)}</td><td class="num full">${deg(m.p90)}</td><td class="num full">${deg(m.p99)}</td>`
-        + `<td class="num full">${deg(m.max, 2)}</td><td class="num full">${signed(m.bias)}</td><td class="num full">${m.r2.toFixed(3)}</td>`
+        + `<td class="num full">${deg(m.max, 2)}</td><td class="num full">${signed(m.bias)}</td><td class="num full">${fix(m.r2, 3)}</td>`
         + `<td class="num full">${vs}</td><td class="num full">${wins}</td></tr>`;
     });
     $("#compare tbody").innerHTML = rows.join("");
@@ -337,7 +351,7 @@ if (typeof document !== "undefined") (() => {
       drawn.push(mae);
       drawLiveTicks();
       const lo = Math.min(...drawn), hi = Math.max(...drawn);
-      status.textContent = `ההגרלה ה-${drawn.length} שלכם: הטעות הממוצעת של המודל על 30 השורות האלה ${mae.toFixed(3)}°, ועל כל ה-test ${D.testMae.toFixed(3)}°.`
+      status.textContent = `ההגרלה ה-${drawn.length} שלכם: הטעות הממוצעת של המודל על 30 השורות האלה ${plain(mae, 3)}, ועל כל ה-test ${plain(D.testMae, 3)}.`
         + (drawn.length > 1 ? ` ב-${drawn.length} ההגרלות שלכם עד עכשיו: בין ${lo.toFixed(3)}° ל-${hi.toFixed(3)}° (הקווים הקטנים מתחת לגרף בפרק 4).` : " היא מסומנת בקו קטן מתחת לגרף בפרק 4.");
       $("#rows-summary").textContent = `ב-30 השורות האלה: ${moving} שורות של תנועה, ${under} הערכות חסר ו-${over} הערכות יתר של יותר מ-${D.wrongBy}°. (בקובץ השורות כל מספר מעוגל לאלפית המעלה.)`;
       $("#back-30").hidden = false;
@@ -363,6 +377,8 @@ if (typeof document !== "undefined") (() => {
     return 10 * mag;
   }
   const places = step => (step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);
+  // A chart drawn here is as wide as its place on the page (720 at most), so on a phone it fits without scrolling.
+  const plotWidth = svg => Math.max(320, Math.min(720, Math.round(svg.parentElement.clientWidth) || 720));
   // spec: {svg, w, h, l, r, t, b (the y of the x axis), x0, x1, y0, y1, yUnit, xTitle, yCount, series: [{cls, xs, ys,
   // i0, i1, area}], refs: [{y, label}], marks: [{x, label}]}. Returns the spec with its scales, for the crosshair.
   function drawChart(s) {
@@ -479,16 +495,19 @@ if (typeof document !== "undefined") (() => {
       cLo = Math.min(cLo, R.command[i]); cHi = Math.max(cHi, R.command[i]);
       eModel += Math.abs(R.model[i] - R.lag[i]); eRule += Math.abs(R.line[i] - R.lag[i]);
     }
-    const series = [{ cls: "s-measured", xs: R.t, ys: R.lag, i0, i1 }];
+    // the model's line is wide and under, the measured one fine and over it: where the two agree, both are still seen
+    const series = [{ cls: "s-model", xs: R.t, ys: R.model, i0, i1 }];
     if (runRule.checked) series.push({ cls: "s-rule", xs: R.t, ys: R.line, i0, i1 });
-    series.push({ cls: "s-model", xs: R.t, ys: R.model, i0, i1 });
+    series.push({ cls: "s-measured", xs: R.t, ys: R.lag, i0, i1 });
+    $("#fig-run .key.s-rule").parentElement.hidden = !runRule.checked; // the legend names only the lines that are drawn
     const x0 = R.t[i0], x1 = R.t[i1 - 1];
     const focus = runFocus && runFocus.run === +runSel.value ? runFocus.t : null;
-    const lagChart = drawChart({ svg: $("#run-chart"), w: 720, h: 250, l: 56, r: 16, t: 14, b: 222, x0, x1, y0: 0, y1: top, yUnit: "°", yCount: 4, series,
-      marks: focus === null ? [] : [{ x: focus, label: "השורה מפרק 4" }] });
+    const w = plotWidth($("#run-chart")), xCount = w < 520 ? 4 : 6;
+    const lagChart = drawChart({ svg: $("#run-chart"), w, h: 250, l: 56, r: 16, t: 14, b: 222, x0, x1, y0: 0, y1: top, yUnit: "°", yCount: 4, xCount, series,
+      marks: focus === null ? [] : [{ x: focus, label: runFocus.label }] });
     const pad = Math.max(2, (cHi - cLo) * 0.08);
-    const cmdChart = drawChart({ svg: $("#run-command"), w: 720, h: 150, l: 56, r: 16, t: 10, b: 114, x0, x1, y0: cLo - pad, y1: cHi + pad,
-      yUnit: "°", xTitle: "שניות בהרצה", yCount: 3, series: [{ cls: "s-command", xs: R.t, ys: R.command, i0, i1 }],
+    const cmdChart = drawChart({ svg: $("#run-command"), w, h: 156, l: 56, r: 16, t: 10, b: 114, x0, x1, y0: cLo - pad, y1: cHi + pad,
+      yUnit: "°", xTitle: "שניות בהרצה", yCount: 3, xCount, series: [{ cls: "s-command", xs: R.t, ys: R.command, i0, i1 }],
       marks: focus === null ? [] : [{ x: focus }] });
     crosshair([lagChart, cmdChart], R.t, i0, i1, i => [
       `שנייה ${R.t[i].toFixed(2)}${R.moving[i] ? `, הכתף זזה ${LRI}${Math.abs(R.speed[i]).toFixed(0)}°/s${PDI}` : ", הכתף עומדת"}`,
@@ -505,7 +524,7 @@ if (typeof document !== "undefined") (() => {
   $$("a.jump").forEach(a => a.addEventListener("click", () => {
     runSel.value = a.dataset.run;
     runWin.value = "20";
-    runFocus = { run: +a.dataset.run, t: +a.dataset.t };
+    runFocus = { run: +a.dataset.run, t: +a.dataset.t, label: a.dataset.label || "השורה מפרק 4" };
     renderRun(+a.dataset.t);
   }));
 
@@ -544,20 +563,24 @@ if (typeof document !== "undefined") (() => {
     const uniq = [...new Set(bad.map(f => L.names[L.features.indexOf(f)]))]; // two names and a count, not a list of nine
     const names = uniq.length > 3 ? `${uniq.slice(0, 2).join(", ")} ועוד ${uniq.length - 2} קלטים`
       : uniq.length > 1 ? `${uniq.slice(0, -1).join(", ")} ו${uniq[uniq.length - 1]}` : uniq.join("");
-    words.textContent = `משך התנועה: ${(Math.abs(end - start) / speed + 0.2).toFixed(1)} שניות. `
+    const seen = document.createElement("span"); // how well the model knows inputs like these: an icon and words
+    seen.className = "status";
+    seen.dataset.state = status === "familiar" ? "good" : status === "rare" ? "warn" : "bad";
+    seen.textContent = status === "familiar" ? "כל הקלטים בטווח הרגיל של מה שהמודל ראה באימון."
+      : status === "rare" ? `${names}: ערכים כאלה נדירים באימון (פחות ממחזור אחד מכל 200), והחיזוי פחות אמין.`
+        : `${names}: מחוץ לכל מה שהמודל ראה באימון. כאן החיזוי הוא ניחוש, לא ידע.`;
+    words.replaceChildren(`משך התנועה: ${(Math.abs(end - start) / speed + 0.2).toFixed(1)} שניות. `
       + (lifts / Math.max(moves, 1) > 0.5 ? "התנועה מרימה את הזרוע העליונה לכיוון זקוף, נגד הכובד, ולכן בכיוון ההפוך הפיגור הצפוי קטן יותר. "
-        : "התנועה מורידה את הזרוע העליונה, עם הכובד, ולכן בכיוון ההפוך הפיגור הצפוי גדול יותר. ")
-      + (status === "familiar" ? "✅ כל הקלטים בטווח הרגיל של מה שהמודל ראה באימון."
-        : status === "rare" ? `⚠️ ${names}: ערכים כאלה נדירים באימון (פחות ממחזור אחד מכל 200), והחיזוי פחות אמין.`
-          : `⛔ ${names}: מחוץ לכל מה שהמודל ראה באימון. כאן החיזוי הוא ניחוש, לא ידע.`)
-      + (speed > L.fewAbove ? ` רק ${pct(L.few)} מהתנועות של הכתף בנתונים היו מהירות מ-${L.fewAbove}° בשנייה, ואף אחת לא מהירה מ-${L.topSpeed.toFixed(0)}°.` : "");
+        : "התנועה מורידה את הזרוע העליונה, עם הכובד, ולכן בכיוון ההפוך הפיגור הצפוי גדול יותר. "), seen,
+      speed > L.fewAbove ? ` רק ${pct(L.few)} מהתנועות של הכתף בנתונים היו מהירות מ-${L.fewAbove}° בשנייה, ואף אחת לא מהירה מ-${L.topSpeed.toFixed(0)}°.` : "");
     const ts = rows.map((_, i) => i * L.cycle), n = rows.length;
     const lo = bands.map(b => b[0]), hi = bands.map(b => b[1]);
-    const lagChart = drawChart({ svg: $("#live-chart"), w: 720, h: 240, l: 56, r: 16, t: 14, b: 214, x0: 0, x1: ts[n - 1],
-      y0: 0, y1: Math.max(0.5, ...hi), yUnit: "°", yCount: 4, series: [{ cls: "s-model", xs: ts, ys: lag, i0: 0, i1: n, area: { lo, hi } }] });
+    const w = plotWidth($("#live-chart")), xCount = w < 520 ? 4 : 6;
+    const lagChart = drawChart({ svg: $("#live-chart"), w, h: 240, l: 56, r: 16, t: 14, b: 214, x0: 0, x1: ts[n - 1],
+      y0: 0, y1: Math.max(0.5, ...hi), yUnit: "°", yCount: 4, xCount, series: [{ cls: "s-model", xs: ts, ys: lag, i0: 0, i1: n, area: { lo, hi } }] });
     const cLo = Math.min(start, end), cHi = Math.max(start, end), pad = Math.max(2, (cHi - cLo) * 0.1);
-    const cmdChart = drawChart({ svg: $("#live-command"), w: 720, h: 130, l: 56, r: 16, t: 10, b: 96, x0: 0, x1: ts[n - 1],
-      y0: cLo - pad, y1: cHi + pad, yUnit: "°", xTitle: "שניות (התנועה מתחילה אחרי שנייה אחת)", yCount: 3,
+    const cmdChart = drawChart({ svg: $("#live-command"), w, h: 138, l: 56, r: 16, t: 10, b: 96, x0: 0, x1: ts[n - 1],
+      y0: cLo - pad, y1: cHi + pad, yUnit: "°", xTitle: "שניות (התנועה מתחילה אחרי שנייה אחת)", yCount: 3, xCount,
       series: [{ cls: "s-command", xs: ts, ys: cmd, i0: 0, i1: n }] });
     crosshair([lagChart, cmdChart], ts, 0, n, i => [`שנייה ${ts[i].toFixed(2)}`, `הפיגור הצפוי: ${plain(lag[i])}`,
       `הטווח: ${plain(lo[i])} עד ${plain(hi[i])}`, `הפקודה של הכתף: ${plain(cmd[i], 1)}`].join("\n"));
@@ -588,15 +611,17 @@ if (typeof document !== "undefined") (() => {
     $("#t-safe").textContent = safe === null ? "אין כזו" : `${LRI}${safe}°/s${PDI}`;
     $("#t-time").textContent = fast === null ? "—" : `${(Math.abs(end - start) / fast + 0.2).toFixed(1)} שניות`;
     const xs = curve.map(c => c.speed), n = curve.length;
-    const chart = drawChart({ svg: $("#advisor-chart"), w: 720, h: 230, l: 56, r: 16, t: 14, b: 196, x0: 2, x1: 60,
-      y0: 0, y1: Math.max(limit, ...curve.map(c => c.high)), yUnit: "°", xTitle: "מהירות הפקודה, מעלות בשנייה", yCount: 4,
+    const w = plotWidth($("#advisor-chart"));
+    const chart = drawChart({ svg: $("#advisor-chart"), w, h: 238, l: 56, r: 16, t: 14, b: 196, x0: 2, x1: 60,
+      y0: 0, y1: Math.max(limit, ...curve.map(c => c.high)), yUnit: "°", xTitle: "מהירות הפקודה, מעלות בשנייה", yCount: 4, xCount: w < 520 ? 4 : 6,
       series: [{ cls: "s-base", xs, ys: curve.map(c => c.high), i0: 0, i1: n }, { cls: "s-model", xs, ys: curve.map(c => c.lag), i0: 0, i1: n }],
       refs: [{ y: limit, label: `הסף: ${limit.toFixed(2)}°` }] });
     crosshair([chart], xs, 0, n, i => `${LRI}${xs[i]}°/s${PDI}: הפיגור הגדול ביותר ${plain(curve[i].lag)}, הקצה העליון של הטווח ${plain(curve[i].high)}`);
   }
+  const setState = (el, kind, text) => { el.dataset.state = kind; el.textContent = text; };
   async function initLive() {
     const line = $("#live-check");
-    line.textContent = "⏳ טוען את המודל…";
+    setState(line, "wait", "טוען את המודל…");
     try {
       const t0 = performance.now();
       model = await loadModel();
@@ -608,16 +633,24 @@ if (typeof document !== "undefined") (() => {
         worst = Math.max(worst, Math.abs(p - L.check.lag[i]));
       });
       const ok = same === L.check.inputs.length;
-      line.textContent = `${ok ? "✅" : "⚠️"} המודל נטען (${Math.round(model.bytes / 1000)} KB, ${model.trees} עצים, ${count(model.nodes)} צמתים, ${ms.toFixed(0)} ms). `
+      setState(line, ok ? "good" : "warn", `המודל נטען (${Math.round(model.bytes / 1000)} KB, ${model.trees} עצים, ${count(model.nodes)} צמתים, ${ms.toFixed(0)} ms). `
         + `בדיקה עצמית: ${same} מתוך ${L.check.inputs.length} החיזויים זהים עד הספרה האחרונה לחיזויים ש-Python שמר כשאימן את המודל`
-        + (ok ? "." : ` (ההפרש הגדול ביותר ${worst.toExponential(2)}°).`);
+        + (ok ? "." : ` (ההפרש הגדול ביותר ${worst.toExponential(2)}°).`));
       renderLive();
     } catch (err) {
-      line.textContent = `⚠️ ${loadError(err)}`;
+      setState(line, "warn", loadError(err));
     }
   }
   ["#p-start", "#p-end", "#p-speed"].forEach(id => $(id).addEventListener("input", renderLive));
   $("#p-limit").addEventListener("input", () => renderAdvisor(+$("#p-start").value, +$("#p-end").value));
+
+  let widthNow = innerWidth, redraw = 0;
+  addEventListener("resize", () => {
+    if (innerWidth === widthNow) return; // a phone's address bar changes the height only
+    widthNow = innerWidth;
+    clearTimeout(redraw);
+    redraw = setTimeout(() => { if (runReady) renderRun(); renderLive(); }, 150);
+  });
 
   // ------------------------------------------------------------------------------------------ load when near
   const near = new IntersectionObserver(entries => {
