@@ -312,6 +312,7 @@ if (typeof document !== "undefined") (() => {
     return `<tr${cls}><td class="num">${k}</td><td><bdi dir="ltr">${esc(run.label)}</bdi></td><td class="num">${R.t[i].toFixed(1)}</td><td>${shoulder}</td>`
       + `<td class="num">${deg(lag, 2)}</td><td class="num">${deg(said, 2)}</td>`
       + `<td class="num">${deg(Math.abs(diff), 2)} <span class="way">${way}</span>${tag}</td>`
+      + `<td>${big ? '<span class="status" data-state="bad">לא</span>' : '<span class="status" data-state="good">כן</span>'}</td>`
       + `<td class="vis">${visual(lag, said, top)}</td>`
       + `<td class="num extra">${deg(run.mean_pred, 2)}</td><td class="num extra">${deg(R.line[i], 2)}</td></tr>`;
   }
@@ -342,10 +343,11 @@ if (typeof document !== "undefined") (() => {
         under += R.model[i] - R.lag[i] < -D.wrongBy; over += R.model[i] - R.lag[i] > D.wrongBy;
       }
       top = Math.max(0.5, Math.ceil(top * 2) / 2);
-      const n = D.rows, mae = eModel / n;
+      const n = D.rows, mae = eModel / n, right = n - under - over;
       $("#rows-body").innerHTML = pick.map((i, j) => rowHtml(j + 1, R, i, top)).join("");
       $("#rows-foot").innerHTML = `<tr><th scope="row" colspan="4">הממוצע של 30 השורות</th><td class="num">${deg(sumLag / n)}</td>`
-        + `<td class="num">${deg(sumSaid / n)}</td><td class="num"><strong>${deg(mae)}</strong> <span class="way">MAE</span></td><td class="vis"></td>`
+        + `<td class="num">${deg(sumSaid / n)}</td><td class="num"><strong>${deg(mae)}</strong> <span class="way">MAE</span></td>`
+        + `<td class="num"><strong>${right}</strong> <span class="way">מתוך ${n}</span></td><td class="vis"></td>`
         + `<td class="num extra">${deg(eBase / n)} <span class="way">MAE</span></td><td class="num extra">${deg(eRule / n)} <span class="way">MAE</span></td></tr>`;
       $("#mini-top").textContent = String(top);
       drawn.push(mae);
@@ -353,7 +355,7 @@ if (typeof document !== "undefined") (() => {
       const lo = Math.min(...drawn), hi = Math.max(...drawn);
       status.textContent = `ההגרלה ה-${drawn.length} שלכם: הטעות הממוצעת של המודל על 30 השורות האלה ${plain(mae, 3)}, ועל כל ה-test ${plain(D.testMae, 3)}.`
         + (drawn.length > 1 ? ` ב-${drawn.length} ההגרלות שלכם עד עכשיו: בין ${lo.toFixed(3)}° ל-${hi.toFixed(3)}° (הקווים הקטנים מתחת לגרף בפרק 4).` : " היא מסומנת בקו קטן מתחת לגרף בפרק 4.");
-      $("#rows-summary").textContent = `ב-30 השורות האלה: ${moving} שורות של תנועה, ${under} הערכות חסר ו-${over} הערכות יתר של יותר מ-${D.wrongBy}°. (בקובץ השורות כל מספר מעוגל לאלפית המעלה.)`;
+      $("#rows-summary").textContent = `ב-30 השורות האלה: המודל צדק ב-${right} מתוך ${n}, ${moving} שורות של תנועה, ${under} הערכות חסר ו-${over} הערכות יתר של יותר מ-${D.wrongBy}°. (בקובץ השורות כל מספר מעוגל לאלפית המעלה.)`;
       $("#back-30").hidden = false;
     } catch (err) {
       status.textContent = loadError(err);

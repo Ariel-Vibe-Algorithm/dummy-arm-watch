@@ -148,3 +148,74 @@ def test_the_page_code_predicts_like_python(built, tmp_path):
         web = web_plan(start, end, speed, np.array(out["rest"]))
         assert np.array_equal(rows, web[FEATURES].to_numpy(float)), (start, end, speed)
         assert got["lag"] == predict_lag(model, web).tolist(), (start, end, speed)
+
+
+# ------------------------------------------------------------------------- the operator's words and "was it right"
+WORDS_FILE = """# x
+
+intro, not on the page
+
+## הבחירה
+
+<!-- a hint, not on the page -->
+בחרתי ב-**HGB**, כי <זה>
+באותה פסקה.
+
+פסקה שנייה.
+
+## 30 השורות מול כל ה-test
+
+<!-- only a hint -->
+
+## השורה שהמודל טעה בה
+"""
+
+
+def test_the_words_file_is_read_as_written(tmp_path):
+    path = tmp_path / "my_words.md"
+    path.write_text(WORDS_FILE, encoding="utf-8")
+    words = v2.read_words(path)
+    assert words == {"choice": "בחרתי ב-**HGB**, כי <זה>\nבאותה פסקה.\n\nפסקה שנייה.", "explain": "", "wrong": ""}
+    card = v2.own_words("choice", words["choice"])
+    assert "<p>בחרתי ב-<strong>HGB</strong>, כי &lt;זה&gt; באותה פסקה.</p><p>פסקה שנייה.</p>" in card
+    assert "waiting" not in card and "own-wait" in v2.own_words("explain", "")
+
+
+def test_a_renamed_heading_stops_the_build(tmp_path):
+    path = tmp_path / "my_words.md"
+    path.write_text(WORDS_FILE.replace("## הבחירה\n", "## הבחירה שלי\n"), encoding="utf-8")
+    with pytest.raises(ValueError, match="headings"):
+        v2.read_words(path)
+
+
+def test_the_page_shows_the_words_of_the_file(page):
+    words = v2.read_words()
+    for key, text in words.items():
+        card = re.search(rf'(<div class="own[^"]*" id="own-{key}">.*?</div>)', page, re.S).group(1).replace("⁠", "")
+        assert card == v2.own_words(key, text)
+        assert ("own-wait" in card) == (not text)
+    brief = re.search(r'<nav class="brief".*?</nav>', page, re.S).group(0)
+    assert brief.count("מחכה למילים של איתן") == (not words["choice"]) + (not (words["explain"] and words["wrong"]))
+
+
+def test_each_of_the_30_rows_says_if_the_model_was_right(page):
+    rows = re.findall(r"<tr.*?</tr>", re.search(r'<tbody id="rows-body">(.*?)</tbody>', page, re.S).group(1), re.S)
+    assert len(rows) == v2.ROWS
+    for tr in rows:
+        wrong = tr.startswith('<tr class="big"')  # an error of more than WRONG_BY
+        assert ('data-state="bad">לא<' in tr) == wrong and ('data-state="good">כן<' in tr) == (not wrong)
+    right = sum('data-state="good">כן<' in tr for tr in rows)
+    foot = re.search(r'<tfoot id="rows-foot">(.*?)</tfoot>', page, re.S).group(1)
+    assert f"<strong>{right}</strong> <span class=\"way\">מתוך {v2.ROWS}</span>" in foot
+    assert f"המודל צדק ב-{right} מתוך {v2.ROWS}" in page
+
+
+def test_rows_drawn_in_the_browser_have_the_same_columns(page):
+    js = v2.JS_FILE.read_text(encoding="utf-8")
+    row_js = js[js.index("function rowHtml"):js.index("function drawLiveTicks")]
+    foot_js = js[js.index('$("#rows-foot").innerHTML ='):js.index('$("#mini-top").textContent = String(top)')]
+    head = re.search(r'<table class="rows" id="rows-table".*?<thead>(.*?)</thead>', page, re.S).group(1)
+    first = re.search(r'<tbody id="rows-body">(<tr.*?</tr>)', page, re.S).group(1)
+    foot = re.search(r'<tfoot id="rows-foot">(.*?)</tfoot>', page, re.S).group(1)
+    assert head.count("<th") == first.count("<td") == row_js.count("<td")
+    assert foot.count("<td") == foot_js.count("<td")

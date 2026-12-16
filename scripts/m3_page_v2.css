@@ -136,6 +136,28 @@ nav.brief > * { min-width: 0; }
 .ok { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--good); font-size: .82rem; font-weight: 700; }
 .ok::before { content: ""; width: 1.25em; height: 1.25em; background: currentColor; -webkit-mask: var(--i-good) center / contain no-repeat; mask: var(--i-good) center / contain no-repeat; }
 nav.brief .note { margin: 14px 0 0; }
+.ok.wait { color: var(--warn); }
+.ok.wait::before { -webkit-mask-image: var(--i-wait); mask-image: var(--i-wait); }
+
+/* the operator's own words (docs/m3/my_words.md): a card with Dummy's yellow along its start; dashed while it waits */
+.own {
+  max-width: var(--measure); margin: 20px 0 28px; padding: 14px 20px 16px; background: var(--chip);
+  border-inline-start: 6px solid var(--yellow); border-radius: 8px; border-start-start-radius: 0; border-end-start-radius: 0;
+}
+.own > p { margin: .55em 0 0; font-size: 1.08rem; line-height: 1.65; }
+.own > .own-who { margin: 0; font-size: .78rem; font-weight: 800; color: var(--ink-2); }
+.own.waiting { background: none; outline: 1.5px dashed var(--line); outline-offset: -1.5px; border-inline-start-style: dashed; }
+.own.waiting > .own-wait { color: var(--ink-2); font-size: 1rem; }
+
+/* the row the model got wrong, in part 4 */
+.row-card {
+  max-width: var(--measure); margin: 12px 0 0; padding: 14px 18px 4px; background: var(--bad-soft);
+  border-inline-start: 4px solid var(--bad); border-radius: 8px; border-start-start-radius: 0; border-end-start-radius: 0;
+}
+.row-card dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 22px; margin: 0; }
+.row-card dt { font-size: .78rem; color: var(--ink-2); font-weight: 600; }
+.row-card dd { margin: 2px 0 0; font-weight: 700; }
+.row-card p { margin: 12px 0 10px; }
 
 /* where am I: sticks to the top */
 nav.sticky {

@@ -4,10 +4,12 @@ at docs/v1/index.html, and the footer here links to it.
 The same four things the brief asks for (the slide of 16.12), each done more fully, and then more:
   1. the five models against the baseline and the simple rule, in one table on the test, with both errors
      (under- and over-prediction), MAE and RMSE, a 95% range for every MAE by runs, all rows or only while moving
-  2. the chosen model and why: the rule set beforehand, the close call with the forest, which error is costlier
-     (a slider: the choice does not depend on it), and four ways to get a number that is too good to be true
-  3. the same 30 random rows of the test as version 1 (seed 23), and a button that draws 30 others in the browser
-  4. the 30 against the whole test: 10,000 draws, where the spread comes from, and how many rows the number needs
+  2. the choice and why, in the operator's own words, and under them only facts: the close call with the forest, the
+     code's rule, which error is costlier (a slider), and the numbers of four ways to get a number too good to be true
+  3. the same 30 random rows of the test as version 1 (seed 23), whether the model was right in each (an error of at
+     most 0.5 deg), and a button that draws 30 others in the browser
+  4. the 30 against the whole test and one row the model got wrong, in the operator's own words, and the numbers
+     behind them: 10,000 draws, where the spread comes from, and how many rows the number needs
   and, beyond the brief: where the model errs, one run moment by moment, the model itself running in the page
   (300 trees in a small file, checked against Python), the test on the future (24 runs after training, all five
   models), what the model learned, and how to reproduce every number.
@@ -23,6 +25,9 @@ It writes three files: docs/index.html, and two it loads only when asked: docs/r
 for the draws and the run view) and docs/model.bin (the chosen model's trees, for the model in the page).
 The style and the code of the page are in scripts/m3_page_v2.css and scripts/m3_page_v2.js, put inside the page,
 and so is its typeface (the two font files in scripts/m3_fonts/): the page asks no other server for anything.
+
+The words in parts 2 and 4 are the operator's: the brief says the students write the choice and the explanation.
+They are read as written from docs/m3/my_words.md (read_words), and a part not written yet shows as a marked place.
 
 Run from the repo root:  .venv/bin/python scripts/m3_page_v2.py        (a few seconds)
 tests/test_m3_page_v2.py checks that the three files are what this script writes now, and that model.bin predicts
@@ -93,6 +98,15 @@ REPO = "https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch"
 APP = "https://dummy-arm-watch.vercel.app/app/"
 CARD = f"{REPO}/blob/main/docs/m3/model_card.md"
 BASELINE_MD = f"{REPO}/blob/main/baseline.md"
+NOTEBOOK = f"{REPO}/blob/main/m3_models.ipynb"
+# The operator's own words in parts 2 and 4 (the brief: "the choice and the explanation, you write them"), read as written.
+WORDS = ROOT / "docs" / "m3" / "my_words.md"
+WORDS_PARTS = {"choice": "הבחירה", "explain": "30 השורות מול כל ה-test", "wrong": "השורה שהמודל טעה בה"}  # part: its heading
+WORDS_WAIT = {  # what the page says in a part that is not written yet
+    "choice": "כאן איתן כותב איזה מודל הוא מגיש, ולמה.",
+    "explain": "כאן איתן כותב כמה קרובה הטעות על 30 השורות לטעות על כל ה-test, ולמה.",
+    "wrong": "כאן איתן כותב על השורה הזו: למה לדעתו המודל טעה בה.",
+}
 
 KEYS = ["mean", "line", "ridge", "knn", "tree", "forest", "hgb"]
 SHORT = {  # the names in the table
@@ -312,6 +326,9 @@ def numbers() -> dict:
         "pick": pick, "sample": sample, "worst": worst, "worst_share": float(worst["err"] / sample["err"].sum()),
         "sample_mae": {key: float(absolute[key][pick].mean()) for key in KEYS},
         "sample_moving": int(sample["moving"].sum()),
+        "sample_right": int((sample["err"] <= WRONG_BY).sum()),  # "right": an error of at most WRONG_BY
+        "right_all": float((absolute[chosen] <= WRONG_BY).mean()),
+        "worst_pos": int(list(sample.index).index(worst.name)) + 1,  # its number in the table of part 3
         "sample_under": int(((sample["said"] - sample["lag"]) < -WRONG_BY).sum()),
         "sample_over": int(((sample["said"] - sample["lag"]) > WRONG_BY).sum()),
         "spread": spread, "spread_low": float(np.percentile(spread, 2.5)), "spread_high": float(np.percentile(spread, 97.5)),
@@ -703,6 +720,7 @@ def ratio_words(r: float) -> str:
 
 def chart_rounds(n: dict) -> str:
     rounds = n["analysis"]["rounds"]
+    rising = any(b["test"] > a["test"] + 1e-9 for a, b in zip(rounds, rounds[1:]))
     width, height, left, right, top, bottom = 720, 260, 56, 190, 16, 214
     hi = max(r["test"] for r in rounds)
     ticks = nice_ticks(0, hi * 1.02, 5)
@@ -728,8 +746,8 @@ def chart_rounds(n: dict) -> str:
                      f'height="{bottom - top}"{tip(text)}/>')
     rows = [[str(r["rounds"]), f"{r['test']:.3f}°", f"{r['train']:.3f}°"] for r in rounds if r["rounds"] in (1, 10, 50, 100, 200, 300)]
     return figure("fig-rounds", "".join(parts), width, height,
-                  "הטעות לאורך האימון, בממוצע על 5 הקבוצות. על הרצות שלא ראה היא רק יורדת, ואף פעם לא עולה: "
-                  "אין כאן התאמת יתר שמזיקה.",
+                  "הטעות לאורך האימון, בממוצע על 5 הקבוצות: על הרצות שלא ראה (test) ועל ההרצות שלמד מהן (train). "
+                  + ("על הרצות שלא ראה היא לא עולה באף סבב." if not rising else "על הרצות שלא ראה היא עולה בחלק מהסבבים."),
                   small_table(["סבבים", "על הרצות שלא ראה", "על ההרצות שלמד מהן"], rows),
                   legend([("s-model", "על הרצות שלא ראה (test)", "line"), ("s-base", "על ההרצות שלמד מהן (train)", "line")]))
 
@@ -1019,52 +1037,93 @@ def section_table(n: dict) -> str:
 </section>"""
 
 
-def section_choice(n: dict) -> str:
+def read_words(path: Path = WORDS) -> dict[str, str]:
+    """The operator's own words, by part (WORDS_PARTS), as written in docs/m3/my_words.md: the text under each "## "
+    heading, without the hints between <!-- and -->. A part not written yet is "". The headings must be exactly the
+    three of WORDS_PARTS, so a renamed one stops the build instead of dropping the words without a sign."""
+    text = re.sub(r"<!--.*?-->", "", path.read_text(encoding="utf-8"), flags=re.S)
+    parts: dict[str, list[str]] = {}
+    current = None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            current = line[3:].strip()
+            if current in parts:
+                raise ValueError(f"{path}: the heading '{current}' is there twice")
+            parts[current] = []
+        elif current is not None:
+            parts[current].append(line)
+    if sorted(parts) != sorted(WORDS_PARTS.values()):
+        raise ValueError(f"{path}: the headings must be exactly {sorted(WORDS_PARTS.values())}, found {sorted(parts)}")
+    return {key: "\n".join(parts[heading]).strip() for key, heading in WORDS_PARTS.items()}
+
+
+def own_words(key: str, text: str) -> str:
+    """One part of the operator's words as a card on the page: the text as written (a blank line starts a paragraph,
+    **bold** is bold, nothing else is read as markup), or, while the part is empty, a marked place that waits for it."""
+    who = '<p class="own-who">במילים של איתן</p>'
+    if not text:
+        return (f'<div class="own waiting" id="own-{key}">{who}<p class="own-wait">עוד לא נכתב. {escape(WORDS_WAIT[key])} '
+                f'(החלק "{escape(WORDS_PARTS[key])}" בקובץ {code("docs/m3/my_words.md")})</p></div>')
+    paragraphs = []
+    for block in re.split(r"\n\s*\n", text):
+        html = escape(" ".join(line.strip() for line in block.splitlines()))
+        paragraphs.append("<p>" + re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", html) + "</p>")
+    return f'<div class="own" id="own-{key}">{who}{"".join(paragraphs)}</div>'
+
+
+def section_choice(n: dict, words: dict) -> str:
+    """Part 2: the choice and why, in the operator's own words (the brief: the students write them), and under them
+    only facts: numbers for the choice, the cost slider, and the numbers of the honest check, with no reasons given."""
     models, chosen = n["models"], n["chosen"]
     c, mean, line = models[chosen], models["mean"], models["line"]
     algorithms = n["algorithms"]
     runner = min((k for k in algorithms if k != chosen), key=lambda k: models[k]["all"]["mae"])
     r = models[runner]
     lk = f"{WRONG_BY:g}"
-    lowest_both = (min(algorithms, key=lambda k: models[k]["all"]["under"][lk]) == chosen
-                   and min(algorithms, key=lambda k: models[k]["all"]["over"][lk]) == chosen)
     rule_beaten = all(models[k]["all"]["mae"] < line["all"]["mae"] for k in algorithms)
     tie = r["all"]["diff_low"] <= 0 <= r["all"]["diff_high"]
     always = all(b == chosen for b in n["best_at"])
     tg = n["extra"]["too_good"]
     honest = tg["honest"]["mae_all"]
     floor = n["analysis"]["floor"]
-    rounds = n["analysis"]["rounds"]
     tree = models["tree"]
-    rising = any(b["test"] > a["test"] + 1e-9 for a, b in zip(rounds, rounds[1:]))
-
-    def better(x):
-        return f"נראה פי {honest / x:.1f} טוב יותר"
-
-    bad_ways = [
-        ("הדרך הנכונה: 19 קלטים מהפקודות בלבד, וחלוקה לפי הרצה", honest, "המספר שבעמוד הזה."),
-        ("חלוקה לפי שורות במקום לפי הרצות", tg["split_by_rows"]["mae_all"],
-         f"{better(tg['split_by_rows']['mae_all'])}, וזו אשליה: שורה מה-test והשכנה שלה מלפני 1/30 שנייה, שכמעט זהה לה, היו באימון."),
-        ("המיקום שנמדד, כקלט נוסף", tg["leak_position"]["mae_all"],
-         f"{better(tg['leak_position']['mae_all'])}, וזו דליפה: לפני שהתנועה יוצאת, המיקום עוד לא ידוע."),
-        ("הפקודה פחות המיקום, כקלט נוסף", tg["leak_gap"]["mae_all"],
-         f"כמעט מושלם, כי זו התשובה עצמה: הפיגור הוא בדיוק המרחק בין הפקודה למיקום. ציון מושלם הוא סימן לדליפה."),
+    name, other = escape(TINY[chosen]), escape(TINY[runner])  # the short names; the first fact gives the full ones
+    facts = [
+        f'<li><strong>הטעות הממוצעת על כל ה-test:</strong> {escape(SHORT[chosen])} {deg(c["all"]["mae"])}, {escape(SHORT[runner])} {deg(r["all"]["mae"])}, '
+        f'ה-baseline {deg(mean["all"]["mae"])} והכלל הפשוט {deg(line["all"]["mae"])}. '
+        f'{"הכלל הפשוט טועה יותר מכל חמשת המודלים." if rule_beaten else "יש מודל שטועה יותר מהכלל הפשוט."} '
+        f'הרצה מול הרצה, {name} טועה פחות מהכלל הפשוט ב-{line["wins"]} מתוך 45 הרצות.</li>',
+        f'<li><strong>כשהכתף זזה:</strong> {name} {deg(c["moving"]["mae"])}, {other} {deg(r["moving"]["mae"])}, '
+        f'והכלל הפשוט {deg(line["moving"]["mae"])}.</li>',
+        f'<li><strong>שתי הטעויות, בסף של {WRONG_BY:g}°:</strong> {name} {pct(c["all"]["under"][lk])} הערכת חסר '
+        f'ו-{pct(c["all"]["over"][lk])} הערכת יתר; {other} {pct(r["all"]["under"][lk])} ו-{pct(r["all"]["over"][lk])}.</li>',
+        f'<li><strong>{name} מול {other}:</strong> הרצה מול הרצה, {name} טועה פחות ב-{r["wins"]} מתוך 45. '
+        f'הטווח של ההפרש ביניהם (95%, בהגרלה חוזרת של 45 ההרצות): {signed(r["all"]["diff_low"])} עד {signed(r["all"]["diff_high"])}, '
+        f'{"כולל את 0" if tie else "לא כולל את 0"}. הקובץ של {other} {r["file_kb"] / 1000:.1f} MB, ושל '
+        f'{name} {c["file_kb"]:.0f} KB; החיזוי של {other} איטי פי {r["predict_ms"] / c["predict_ms"]:.1f}.</li>',
+        f'<li><strong>הכלל שבקוד:</strong> {code("scripts/train_m3.py")} בוחר את המודל עם ה-MAE הקטן ביותר על כל השורות, '
+        f'אם הוא טועה פחות מהכלל הפשוט גם כשהכתף זזה. לפי הכלל הזה הוא בחר במודל {escape(SHORT[chosen])}, ובו משתמשים העמוד הזה '
+        f'ולשונית "M3: המודל" ב<a href="{APP}">אפליקציה</a>.</li>',
     ]
-    ways = "".join(f'<tr{" class=\"chosen\"" if i == 0 else ""}><th scope="row">{escape(a)}</th><td class="num">{deg(b)}</td><td>{escape(cmt)}</td></tr>'
-                   for i, (a, b, cmt) in enumerate(bad_ways))
+    ways = [
+        ("הדרך שבעמוד", "19 קלטים מהפקודות בלבד, וחלוקה לפי הרצה", honest),
+        ("חלוקה לפי שורות", "אותו מודל, אבל שורות מאותה הרצה נמצאות גם ב-train וגם ב-test", tg["split_by_rows"]["mae_all"]),
+        ("המיקום שנמדד, כקלט", "אותו מודל, ועוד קלט אחד: המיקום של הכתף שנמדד באותו רגע", tg["leak_position"]["mae_all"]),
+        ("הפקודה פחות המיקום, כקלט", "אותו מודל, ועוד קלט אחד: הפקודה פחות המיקום שנמדד", tg["leak_gap"]["mae_all"]),
+    ]
+    rows = "".join(f'<tr{" class=\"chosen\"" if i == 0 else ""}><th scope="row">{escape(a)}</th><td>{escape(b)}</td>'
+                   f'<td class="num">{deg(m)}</td><td class="num">{"—" if i == 0 else f"פי {honest / m:.1f}"}</td></tr>'
+                   for i, (a, b, m) in enumerate(ways))
     return f"""
-{opening("choice", "must", "2", "המודל שבחרתי: " + escape(SHORT[chosen]))}
-  <p class="lead">הכלל לבחירה נקבע לפני שראיתי את התוצאות: <strong>הטעות הממוצעת הקטנה ביותר על כל השורות, בתנאי שהמודל מנצח גם את הכלל הפשוט כשהכתף זזה.</strong></p>
-  <ul class="reasons">
-    <li><strong>הטעות הקטנה ביותר:</strong> {deg(c["all"]["mae"])}, פי {times(mean["all"]["mae"], c["all"]["mae"])} פחות מה-baseline ({deg(mean["all"]["mae"])}), ופי {times(line["all"]["mae"], c["all"]["mae"])} פחות מהכלל הפשוט ({deg(line["all"]["mae"])}).</li>
-    <li><strong>מנצח את הכלל הפשוט גם כשהכתף זזה:</strong> {deg(c["moving"]["mae"])} מול {deg(line["moving"]["mae"])}, ובהרצה מול הרצה ב-{line["wins"]} מתוך 45. {"הכלל הפשוט לא ניצח אף אחד מחמשת המודלים, ולכן מגישים מודל ולא את הכלל." if rule_beaten else ""}</li>
-    {f'<li><strong>הכי מעט משתי הטעויות:</strong> מבין חמשת המודלים, הוא טועה הכי מעט גם בהערכת חסר ({pct(c["all"]["under"][lk])}) וגם בהערכת יתר ({pct(c["all"]["over"][lk])}), בסף של {WRONG_BY:g}°. בספים אחרים זה משתנה קצת: אפשר לבדוק בטבלה.</li>' if lowest_both else ""}
-    <li><strong>{escape(SHORT[runner])} כמעט שווה לו</strong> ({deg(r["all"]["mae"])}). הרצה מול הרצה, המודל שבחרתי טוב ממנו רק ב-{r["wins"]} מתוך 45, {"והטווח של ההפרש ביניהם" if tie else "אבל הטווח של ההפרש"} ({signed(r["all"]["diff_low"])} עד {signed(r["all"]["diff_high"])}) {"כולל את 0: תיקו בתוך הרעש" if tie else "לא כולל את 0"}. מה הכריע: הכלל שנקבע מראש, והקובץ. הקובץ של {escape(TINY[runner])} גדול פי {r["file_kb"] / c["file_kb"]:.0f} ({r["file_kb"] / 1000:.1f} MB מול {c["file_kb"]:.0f} KB), והחיזוי שלו איטי פי {r["predict_ms"] / c["predict_ms"]:.1f}. באפליקציה שרצה בדפדפן זה משנה.</li>
-    <li><strong>הוא כבר בתוך האפליקציה:</strong> בלשונית "M3: המודל" מתכננים תנועה של הכתף ומקבלים חיזוי של הפיגור. <a href="{APP}">לפתוח את האפליקציה</a>. וגם כאן, בעמוד: <a href="#live">פרק ג</a>.</li>
-  </ul>
+{opening("choice", "must", "2", "הבחירה, ולמה")}
+  {own_words("choice", words["choice"])}
+
+  <h3>עובדות לבחירה</h3>
+  <p>מספרים שעוזרים לבחור. כולם על ה-test, מאותם חיזויים כמו הטבלה בפרק 1.</p>
+  <ul class="reasons">{"".join(facts)}</ul>
 
   <h3>איזו טעות יקרה יותר?</h3>
-  <p>במפגש 8 ראינו שלא לכל טעות אותו מחיר. מה יקר יותר ל-Dummy, הערכת חסר או הערכת יתר? זו החלטה של הצוות, ועוד לא קיבלתי אותה. לכן בדקתי אם הבחירה תלויה בה: הזיזו את הסמן, וכל מודל מקבל ציון שבו הטעות היקרה שוקלת יותר. ביחס 1:1 הציון הוא בדיוק ה-MAE.</p>
+  <p>במפגש 8 ראינו שלא לכל טעות אותו מחיר. מה יקר יותר ל-Dummy, הערכת חסר או הערכת יתר? זו החלטה של הצוות. הכלי הזה מראה אם הבחירה תלויה בה: הזיזו את הסמן, וכל מודל מקבל ציון שבו הטעות היקרה שוקלת יותר. ביחס 1:1 הציון הוא בדיוק ה-MAE.</p>
   <div class="slider-row">
     <span class="end">הערכת יתר יקרה פי 10</span>
     <input type="range" id="cost-ratio" min="0" max="{len(RATIOS) - 1}" step="1" value="{len(RATIOS) // 2}" dir="ltr" aria-label="היחס בין המחיר של הערכת חסר למחיר של הערכת יתר">
@@ -1073,18 +1132,18 @@ def section_choice(n: dict) -> str:
   <p class="readout" id="cost-readout" aria-live="polite">שתי הטעויות באותו מחיר: {escape(TINY[chosen])} ראשון ({n["cost"][chosen][len(RATIOS) // 2]:.3f}°).</p>
   <ol class="rank" id="cost-rank"></ol>
   {chart_cost(n)}
-  <p class="lead">{"המסקנה: המודל שבחרתי במקום הראשון בכל יחס, מ-1:10 ועד 10:1. הבחירה לא תלויה בהחלטה הזו." if always else "המסקנה: המודל שבחרתי לא ראשון בכל יחס. ראו בגרף איפה זה מתהפך."}</p>
+  <p>{f"בכל יחס, מ-1:10 ועד 10:1, {name} במקום הראשון." if always else f"{name} לא במקום הראשון בכל יחס: בגרף רואים איפה זה מתהפך."}</p>
 
   <h3>טוב מדי בשביל להיות אמיתי?</h3>
-  <p>במפגש 8: שיפור גדול מדי על ה-baseline אומר שה-baseline חלש, או שיש התאמת יתר. ויש גם סיבה שלישית: דליפה. בדקתי את שלושתן.</p>
+  <p>במפגש 8: שיפור גדול מדי על ה-baseline אומר שה-baseline חלש, או שיש התאמת יתר. ויש גם סיבה שלישית: דליפה. כאן המספרים של שלושתן. מה הם אומרים, במשפט אחד על התאמת יתר ובמשפט אחד על דליפה, כותב איתן <a href="{NOTEBOOK}">במחברת של M3</a> (פרק 6).</p>
   <ul class="reasons">
-    <li><strong>ה-baseline באמת חלש, בכוונה:</strong> הוא לא מסתכל על המהירות בכלל. לכן יש גם את הכלל הפשוט, שכבר יודע ש"מהר = פיגור גדול". מולו המודל טוב ב-{pct(1 - c["all"]["mae"] / line["all"]["mae"], 0)}, לא ב-{pct(1 - c["all"]["mae"] / mean["all"]["mae"], 0)}.</li>
-    <li><strong>התאמת יתר:</strong> על ההרצות שלמד מהן המודל טועה {deg(c["train_mae"])}, ועל הרצות שלא ראה {deg(c["fold_mae"])}. יש פער, כי הוא מכיר את ההרצות שלו. אבל הטעות על הרצות שלא ראה {"רק יורדת עם כל סבב של העצים, ואף פעם לא עולה (הגרף)" if not rising else "עולה בחלק מהסבבים (הגרף)"}, ובטבלה מופיע רק המספר של מה שלא ראה. לשם השוואה, עץ החלטה בודד: {deg(tree["train_mae"])} באימון מול {deg(tree["fold_mae"])} ב-test. הוא כן משנן.</li>
-    <li><strong>דליפה, וחלוקה לא נכונה:</strong> הנה שלוש דרכים לקבל מספר טוב יותר. כולן לא נכונות, ולכן לא השתמשתי באף אחת מהן:</li>
+    <li><strong>ה-baseline:</strong> הוא תמיד אומר את הממוצע, ולא מסתכל על המהירות. מולו הטעות של {name} קטנה ב-{pct(1 - c["all"]["mae"] / mean["all"]["mae"], 0)}. מול הכלל הפשוט, שכן מסתכל על המהירות, היא קטנה ב-{pct(1 - c["all"]["mae"] / line["all"]["mae"], 0)}.</li>
+    <li><strong>התאמת יתר:</strong> על ההרצות שלמד מהן {name} טועה {deg(c["train_mae"])}, ועל הרצות שלא ראה {deg(c["fold_mae"])}. עץ החלטה בודד: {deg(tree["train_mae"])} מול {deg(tree["fold_mae"])}. בגרף בסוף הפרק: הטעות אחרי כל סבב של העצים.</li>
+    <li><strong>דליפה, וחלוקה אחרת:</strong> שלוש דרכים אחרות לאמן ולבדוק את אותו מודל, והטעות שיוצאת בכל אחת:</li>
   </ul>
   <div class="scroll"><table class="small ways">
-    <thead><tr><th scope="col">איך מאמנים ובודקים</th><th scope="col">MAE על ה-test</th><th scope="col">למה לא</th></tr></thead>
-    <tbody>{ways}</tbody>
+    <thead><tr><th scope="col">הדרך</th><th scope="col">מה שונה בה</th><th scope="col">MAE על ה-test</th><th scope="col">נראה טוב יותר</th></tr></thead>
+    <tbody>{rows}</tbody>
   </table></div>
   <p class="note">כל השורות בטבלה הזו: אותו מודל ואותה הגדרה, 5 קבוצות. הן מחושבות מחדש ב-{code("scripts/m3_extra.py")}. והרצפה: גם מודל מושלם של 19 הקלטים האלה היה טועה {deg(floor["mae_all"])}, כי ב-{pct(floor["shared_share"], 0)} מהשורות יש שורה אחרת עם אותם 19 קלטים ופיגור אחר.</p>
   {chart_rounds(n)}
@@ -1101,19 +1160,23 @@ def visual(lag: float, said: float, top: float) -> str:
             f'<circle class="mini-was" cx="{xa:.1f}" cy="8" r="4"/><circle class="mini-said" cx="{xb:.1f}" cy="8" r="3"/></svg>')
 
 
+def shoulder_words(moving: bool, speed: float) -> str:
+    arrow = "↑" if speed > 0 else "↓"
+    return f'זזה {arrow} <bdi dir="ltr">{abs(speed):.0f}°/s</bdi>' if moving else "עומדת"
+
+
 def row_html(i: int, r, top: float) -> str:
     diff = r["said"] - r["lag"]
     way = "אמר יותר" if diff > 0.005 else ("אמר פחות" if diff < -0.005 else "בדיוק")
     big = abs(diff) > WRONG_BY
     tag = f' <span class="tag">{"הערכת יתר" if diff > 0 else "הערכת חסר"}</span>' if big else ""
-    arrow = "↑" if r["speed"] > 0 else "↓"
-    shoulder = f'זזה {arrow} <bdi dir="ltr">{abs(r["speed"]):.0f}°/s</bdi>' if r["moving"] else "עומדת"
     cls = ' class="big"' if big else (' class="moving"' if r["moving"] else "")
     label = str(r["run"]) if r["test"] == "show" else f'{r["run"]} · {r["test"]}'
     return (f"<tr{cls}>"
-            f'<td class="num">{i}</td><td>{ltr(label)}</td><td class="num">{r["t"]:.1f}</td><td>{shoulder}</td>'
+            f'<td class="num">{i}</td><td>{ltr(label)}</td><td class="num">{r["t"]:.1f}</td><td>{shoulder_words(r["moving"], r["speed"])}</td>'
             f'<td class="num">{deg(r["lag"], 2)}</td><td class="num">{deg(r["said"], 2)}</td>'
             f'<td class="num">{deg(abs(diff), 2)} <span class="way">{way}</span>{tag}</td>'
+            f'<td>{state("bad", "לא") if big else state("good", "כן")}</td>'
             f'<td class="vis">{visual(r["lag"], r["said"], top)}</td>'
             f'<td class="num extra">{deg(r["pred_mean"], 2)}</td><td class="num extra">{deg(r["pred_line"], 2)}</td></tr>')
 
@@ -1124,7 +1187,8 @@ def rows_table_body(n: dict) -> tuple[str, str, float]:
     body = "".join(row_html(i, r, top) for i, (_, r) in enumerate(s.iterrows(), 1))
     sm = n["sample_mae"]
     foot = (f'<tr><th scope="row" colspan="4">הממוצע של 30 השורות</th><td class="num">{deg(s["lag"].mean(), 3)}</td>'
-            f'<td class="num">{deg(s["said"].mean(), 3)}</td><td class="num"><strong>{deg(sm[n["chosen"]])}</strong> <span class="way">MAE</span></td><td class="vis"></td>'
+            f'<td class="num">{deg(s["said"].mean(), 3)}</td><td class="num"><strong>{deg(sm[n["chosen"]])}</strong> <span class="way">MAE</span></td>'
+            f'<td class="num"><strong>{n["sample_right"]}</strong> <span class="way">מתוך {ROWS}</span></td><td class="vis"></td>'
             f'<td class="num extra">{deg(sm["mean"])} <span class="way">MAE</span></td><td class="num extra">{deg(sm["line"])} <span class="way">MAE</span></td></tr>')
     return body, foot, top
 
@@ -1132,8 +1196,8 @@ def rows_table_body(n: dict) -> tuple[str, str, float]:
 def section_rows(n: dict) -> str:
     body, foot, top = rows_table_body(n)
     return f"""
-{opening("rows", "must", "3", "30 שורות אקראיות מה-test: מה היה, ומה המודל אמר")}
-  <p>כל שורה היא רגע אחד (1/30 שנייה) בהרצה. <strong>מה היה:</strong> בכמה מעלות הכתף באמת פיגרה אחרי הפקודה. <strong>מה המודל אמר:</strong> החיזוי של מודל שלא ראה את ההרצה הזו. השורות הוגרלו מכל {n["n"]:,} השורות של ה-test, עם seed={SEED_ROWS} שנקבע לפני שראיתי אותן (אותן 30 שורות כמו בגרסה 1), והן ממוינות לפי ההרצה.</p>
+{opening("rows", "must", "3", "30 שורות אקראיות מה-test: מה היה, מה המודל אמר, והאם צדק")}
+  <p>כל שורה היא רגע אחד (1/30 שנייה) בהרצה. <strong>מה היה:</strong> בכמה מעלות הכתף באמת פיגרה אחרי הפקודה. <strong>מה המודל אמר:</strong> החיזוי של מודל שלא ראה את ההרצה הזו. <strong>צדק?</strong> כן, כשהמודל טעה עד {WRONG_BY:g}°, ולא, כשטעה יותר (אותו קו כמו בטבלה של פרק 1). השורות הוגרלו מכל {n["n"]:,} השורות של ה-test, עם seed={SEED_ROWS} שנקבע לפני שראיתי אותן (אותן 30 שורות כמו בגרסה 1), והן ממוינות לפי ההרצה.</p>
   <div class="controls">
     <label class="check"><input type="checkbox" id="show-extra"> להראות גם מה אמרו ה-baseline והכלל הפשוט</label>
     <button type="button" class="btn" id="draw-30" data-icon="dice">להגריל 30 שורות אחרות</button>
@@ -1143,7 +1207,7 @@ def section_rows(n: dict) -> str:
   <div class="scroll"><table class="rows" id="rows-table" data-top="{top:g}">
     <thead><tr>
       <th scope="col">#</th><th scope="col">ההרצה</th><th scope="col">שנייה</th><th scope="col">הכתף</th>
-      <th scope="col">מה היה</th><th scope="col">מה המודל אמר</th><th scope="col">הטעות</th>
+      <th scope="col">מה היה</th><th scope="col">מה המודל אמר</th><th scope="col">הטעות</th><th scope="col">צדק?</th>
       <th scope="col" class="vis"><span class="key-inline"><i class="key ring"></i>היה</span> <span class="key-inline"><i class="key dot s-model"></i>אמר</span></th>
       <th scope="col" class="extra">ה-baseline אמר</th><th scope="col" class="extra">הכלל אמר</th>
     </tr></thead>
@@ -1151,45 +1215,78 @@ def section_rows(n: dict) -> str:
     <tfoot id="rows-foot">{foot}</tfoot>
   </table></div>
   <p class="note">{ltr("show")}: הרצה של ההצגה. {ltr("edge")}: בדיקת קצה, תנועה שנבנתה כדי לדחוק את הזרוע, ושמה אחרי הנקודה. "זזה": הפקודה של הכתף זזה לפחות {MOVING:g}° בשנייה (↑ למעלה, ↓ למטה). שורה צבועה: טעות של יותר מ-{WRONG_BY:g}°. בתמונה הקטנה, הסקאלה מ-0° עד <span id="mini-top">{top:g}</span>°.</p>
-  <p id="rows-summary">ב-30 השורות האלה: {n["sample_moving"]} שורות של תנועה, {n["sample_under"]} הערכות חסר ו-{n["sample_over"]} הערכות יתר של יותר מ-{WRONG_BY:g}°.</p>
+  <p id="rows-summary">ב-30 השורות האלה: המודל צדק ב-{n["sample_right"]} מתוך {ROWS}, {n["sample_moving"]} שורות של תנועה, {n["sample_under"]} הערכות חסר ו-{n["sample_over"]} הערכות יתר של יותר מ-{WRONG_BY:g}°.</p>
   </div>
 </section>"""
 
 
-def section_explain(n: dict) -> str:
+def section_explain(n: dict, words: dict) -> str:
+    """Part 4: the 30 rows against the whole test, and one row the model got wrong. The explanation is the operator's
+    own words (the brief: the students write it); here only the numbers behind it, and the row itself."""
     chosen, models = n["chosen"], n["models"]
     s, w = n["sample_mae"], n["worst"]
     mae = models[chosen]["all"]["mae"]
+    right = n["sample_right"]
     compare = [
-        ("המודל שבחרתי", deg(s[chosen]), deg(mae)),
+        (escape(SHORT[chosen]), deg(s[chosen]), deg(mae)),
         ("ה-baseline", deg(s["mean"]), deg(models["mean"]["all"]["mae"])),
         ("הכלל הפשוט", deg(s["line"]), deg(models["line"]["all"]["mae"])),
         ("שורות שבהן הכתף זזה", f"{n['sample_moving']} מתוך {ROWS} ({n['sample_moving'] / ROWS:.0%})", pct(n["moving_share"])),
+        (f"המודל צדק (טעה עד {WRONG_BY:g}°)", f"{right} מתוך {ROWS} ({right / ROWS:.0%})", pct(n["right_all"])),
     ]
     rows = "".join(f'<tr><th scope="row">{a}</th><td class="num">{b}</td><td class="num">{c}</td></tr>' for a, b, c in compare)
     f = {p["rows"]: p for p in n["funnel"]}
-    half = 1.96 * n["sd"] / np.sqrt(ROWS)
     w_label = str(w["run"]) if w["test"] == "show" else f'{w["run"]} · {w["test"]}'
     w_index = next(i for i, r in enumerate(n["run_list"]) if r["name"] == w["run"])
+    diff = w["said"] - w["lag"]
+    wrong = ROWS - right
+    if wrong == 0:
+        head, lead = "השורה עם הטעות הגדולה ביותר", f"ב-30 השורות אין שורה שהמודל טעה בה ביותר מ-{WRONG_BY:g}°. זו השורה עם הטעות הגדולה ביותר:"
+    elif wrong == 1:
+        head, lead = "השורה שהמודל טעה בה", f"ב-30 השורות יש שורה אחת שהמודל טעה בה ביותר מ-{WRONG_BY:g}°:"
+    else:
+        head, lead = "שורה שהמודל טעה בה", f"ב-30 השורות יש {wrong} שורות שהמודל טעה בהן ביותר מ-{WRONG_BY:g}°. זו עם הטעות הגדולה ביותר:"
+    card = [
+        ("בטבלה של פרק 3", f"שורה {n['worst_pos']}"), ("ההרצה", ltr(w_label)), ("השנייה", f"{w['t']:.1f}"),
+        ("הכתף", shoulder_words(w["moving"], w["speed"])), ("מה היה", deg(w["lag"], 2)), ("מה המודל אמר", deg(w["said"], 2)),
+        ("הטעות", f"{deg(w['err'], 2)}, {'הערכת יתר: אמר יותר ממה שהיה' if diff > 0 else 'הערכת חסר: אמר פחות ממה שהיה'}"),
+        ("מהטעות של 30 השורות", pct(n["worst_share"], 0)),
+    ]
+    card_html = "".join(f"<div><dt>{a}</dt><dd>{b}</dd></div>" for a, b in card)
+    facts = [
+        f"<li><strong>הטעויות בכל ה-test:</strong> בחצי מהשורות המודל טועה פחות מ-{deg(n['median_err'])}. 1% הטעויות הגדולות "
+        f"({n['top_rows']:,} שורות, כל אחת יותר מ-{deg(n['top_min'], 2)}) הן {pct(n['top_share'], 0)} מכל הטעות, ו-5% הגדולות הן "
+        f"{pct(n['top5_share'], 0)} ממנה.</li>",
+        f"<li><strong>30 שורות אקראיות:</strong> הסיכוי שתהיה ביניהן לפחות אחת מ-1% הטעויות הגדולות הוא {pct(n['top_in_30'], 0)}.</li>",
+        f"<li><strong>{DRAWS:,} הגרלות של 30 שורות:</strong> הטעות הממוצעת של המודל יצאה בין {deg(n['spread_low'])} ל-{deg(n['spread_high'])} "
+        f"ב-95% מהן, וב-{pct(n['below_all'], 0)} מהן היא יצאה קטנה מ-{deg(mae)} (הגרף הראשון למטה). גם כשבכל הגרלה יש בדיוק "
+        f"{n['strata_k']} שורות של תנועה, כמו בכל ה-test: בין {deg(n['strata_low'])} ל-{deg(n['strata_high'])}.</li>",
+        f"<li><strong>מי טוב יותר:</strong> {share_of_draws(n['beats_mean'])} המודל טעה פחות מה-baseline, "
+        f"ו{share_of_draws(n['beats_line'])} פחות מהכלל הפשוט.</li>",
+        f"<li><strong>יותר שורות:</strong> ב-95% מההגרלות, עם 100 שורות הטעות יוצאת בין {deg(f[100]['low'])} ל-{deg(f[100]['high'])}, "
+        f"עם 1,000 בין {deg(f[1000]['low'])} ל-{deg(f[1000]['high'])}, ועם 10,000 בין {deg(f[10000]['low'])} ל-{deg(f[10000]['high'])} "
+        f"(הגרף השני). לטווח של ±10% צריך בערך {n['rows_for_10']:,} שורות.</li>",
+    ]
     return f"""
-{opening("explain", "must", "4", "ההסבר: ה-30 מול המספר על כל ה-test")}
+{opening("explain", "must", "4", "ההסבר: ה-30 מול כל ה-test, ושורה שהמודל טעה בה")}
   <div class="scroll"><table class="small">
     <thead><tr><th scope="col"></th><th scope="col">על 30 השורות</th><th scope="col">על כל ה-test ({n["n"]:,} שורות)</th></tr></thead>
     <tbody>{rows}</tbody>
   </table></div>
-  <p>על 30 השורות המודל טעה בממוצע <strong>{deg(s[chosen])}</strong>, ועל כל ה-test <strong>{deg(mae)}</strong>. כמעט אותו דבר, אבל זה גם קצת מזל. ההסבר בארבעה צעדים:</p>
-  <ol class="steps">
-    <li><strong>רוב הטעויות זעירות, ומעט טעויות גדולות שוקלות הרבה.</strong> בחצי מהשורות המודל טועה פחות מ-{deg(n["median_err"])}. אבל ה-1% הגדולות ({n["top_rows"]:,} שורות, כל אחת יותר מ-{deg(n["top_min"], 2)}) הן {pct(n["top_share"], 0)} מכל הטעות, וה-5% הגדולות הן {pct(n["top5_share"], 0)} ממנה.</li>
-    <li><strong>הגרלה של 30 שורות תופסת לפעמים אחת מהן.</strong> הסיכוי שבין 30 שורות תהיה לפחות אחת מה-1% הגדולות הוא {pct(n["top_in_30"], 0)}. כשזה קורה, הממוצע קופץ. ב-30 השורות שלנו זה קרה: בשורה {ltr(w_label)} (שנייה {w["t"]:.1f}) המודל טעה ב-{deg(w["err"], 2)}, ושורה זו לבדה היא {pct(n["worst_share"], 0)} מהטעות של כל ה-30. <a href="#run" class="jump" data-run="{w_index}" data-t="{w["t"]:.3f}">לראות את הרגע הזה בפרק ב</a>.</li>
-    <li><strong>זה לא רק עניין של כמה שורות של תנועה נפלו בהגרלה.</strong> גם אם בכל הגרלה היו בדיוק {n["strata_k"]} שורות של תנועה מתוך 30, כמו בכל ה-test, הטווח כמעט לא היה משתנה: בין {deg(n["strata_low"])} ל-{deg(n["strata_high"])}, במקום בין {deg(n["spread_low"])} ל-{deg(n["spread_high"])}. הטעויות הגדולות באות גם בתנועה ({pct(n["top_moving"], 0)} מהן) וגם בעמידה, למשל כשהכתף נעצרת קצת לפני הפקודה אחרי הרמה נגד הכובד. (בגרסה 1 של העמוד כתבתי שהממוצע תלוי בעיקר במספר השורות של תנועה. הבדיקה הזו מראה שזה לא מדויק.)</li>
-    <li><strong>הגרלה אחרת הייתה נותנת מספר אחר.</strong> ב-{DRAWS:,} הגרלות של 30 שורות, הטעות הממוצעת יוצאת בין {deg(n["spread_low"])} ל-{deg(n["spread_high"])} ב-95% מהפעמים (הגרף). ב-{pct(n["below_all"], 0)} מההגרלות היא יוצאת <em>קטנה</em> מ-{deg(mae)}: רוב ההגרלות מפספסות את הטעויות הגדולות הנדירות ונראות טוב מהאמת, ומעטות תופסות אחת וקופצות למעלה.</li>
-  </ol>
-  <p><strong>מה כן יציב:</strong> {share_of_draws(n["beats_mean"])} המודל טעה פחות מה-baseline, ו{share_of_draws(n["beats_line"])} גם פחות מהכלל הפשוט. כלומר, גם 30 שורות מספיקות כדי לראות <em>מי</em> טוב יותר, אבל לא <em>בכמה</em>.</p>
+  {own_words("explain", words["explain"])}
+
+  <h3>{head}</h3>
+  <p>{lead}</p>
+  <div class="row-card">
+    <dl>{card_html}</dl>
+    <p><a href="#run" class="jump" data-run="{w_index}" data-t="{w["t"]:.3f}">לראות את הרגע הזה בפרק ב</a></p>
+  </div>
+  {own_words("wrong", words["wrong"])}
+
+  <h3>המספרים מאחורי ההסבר</h3>
+  <ul class="reasons">{"".join(facts)}</ul>
   {chart_histogram(n)}
-  <h3>כמה שורות צריך?</h3>
-  <p>ככל שמגרילים יותר שורות, הטווח נסגר: עם 100 שורות בין {deg(f[100]["low"])} ל-{deg(f[100]["high"])}, עם 1,000 בין {deg(f[1000]["low"])} ל-{deg(f[1000]["high"])}, ועם 10,000 בין {deg(f[10000]["low"])} ל-{deg(f[10000]["high"])}. כדי לדעת את הטעות בטווח של ±10% צריך בערך {n["rows_for_10"]:,} שורות, לפי הנוסחה 1.96·σ/√n (σ, הפיזור של הטעות בשורה אחת, הוא {deg(n["sd"])}). לפי אותה נוסחה, ב-30 שורות הטווח הוא ±{deg(half)}, אבל הטווח האמיתי לא סימטרי: הוא נמתח למעלה, כי הטעויות עצמן כאלה.</p>
   {chart_funnel(n)}
-  <p class="lead">המסקנה: 30 שורות מראות <em>איך</em> המודל עובד: רוב הזמן כמעט בדיוק, ומדי פעם טעות גדולה. כדי לדעת <em>כמה</em> הוא טועה צריך את כל ה-test, ולכן בטבלה של פרק 1 המספר הוא על כל ה-test.</p>
   </div>
 </section>"""
 
@@ -1460,21 +1557,24 @@ def section_sentence(n: dict) -> str:
 </div>"""
 
 
-def section_brief(n: dict) -> str:
+def section_brief(n: dict, words: dict) -> str:
     rule_beaten = all(n["models"][k]["all"]["mae"] < n["models"]["line"]["all"]["mae"] for k in n["algorithms"])
     must = [("table", "1", "שלושה מודלים (כאן חמישה) מול ה-baseline והכלל, בטבלה אחת על ה-test, עם שתי הטעויות"),
-            ("choice", "2", "המודל שבחרתי, ולמה"),
-            ("rows", "3", "30 שורות אקראיות מה-test: מה היה, ומה המודל אמר"),
-            ("explain", "4", "ההסבר: ה-30 מול המספר על כל ה-test")]
+            ("choice", "2", "הבחירה, ולמה (במילים של איתן)"),
+            ("rows", "3", "30 שורות אקראיות מה-test: מה היה, מה המודל אמר, והאם צדק"),
+            ("explain", "4", "ההסבר: ה-30 מול כל ה-test, ושורה שהמודל טעה בה (במילים של איתן)")]
+    written = {"choice": bool(words["choice"]), "explain": bool(words["explain"] and words["wrong"])}
+    chip = lambda a: ('<span class="ok">יש</span>' if written.get(a, True)  # noqa: E731
+                      else '<span class="ok wait">מחכה למילים של איתן</span>')
     beyond = [("where", "א", "איפה המודל טועה"), ("run", "ב", "הרצה אחת, רגע אחרי רגע"), ("live", "ג", "המודל רץ בתוך העמוד"),
               ("future", "ד", "test על העתיד: 24 הרצות אחרי האימון"), ("inside", "ה", "מה המודל למד"), ("reproduce", "ו", "לשחזר כל מספר")]
-    m = "".join(f'<li><a href="#{a}"><span class="n">{b}</span> <span class="t">{c}</span></a><span class="ok">יש</span></li>' for a, b, c in must)
+    m = "".join(f'<li><a href="#{a}"><span class="n">{b}</span> <span class="t">{c}</span></a>{chip(a)}</li>' for a, b, c in must)
     b = "".join(f'<li><a href="#{a}"><span class="n">{x}</span> <span class="t">{c}</span></a></li>' for a, x, c in beyond)
     bar = lambda items: "".join(f'<a href="#{a}"><b>{x}</b> {NAV[a]}</a>' for a, x, _ in items)  # noqa: E731
     return f"""
 <nav class="brief" aria-label="מה המשימה ביקשה, ואיפה זה בעמוד">
   <div><h2 class="small-h">מה המשימה ביקשה</h2><ol class="toc">{m}</ol>
-    <p class="note">{"הכלל הפשוט מ-2.12 לא ניצח אף אחד מהמודלים, ולכן מגישים מודל." if rule_beaten else "הכלל הפשוט ניצח: מגישים את הכלל."}</p></div>
+    <p class="note">{"הכלל הפשוט מ-2.12 לא ניצח אף אחד מהמודלים." if rule_beaten else "הכלל הפשוט מ-2.12 ניצח לפחות מודל אחד."}</p></div>
   <div><h2 class="small-h">ומעבר לזה</h2><ol class="toc beyond">{b}</ol></div>
 </nav>
 <nav class="sticky" aria-label="ניווט בעמוד"><div class="nav-in">{bar(must)}<span class="sep"></span>{bar(beyond)}</div><span class="progress" aria-hidden="true"></span></nav>"""
@@ -1541,9 +1641,10 @@ def page(n: dict, rows_size: int, model_size: int) -> str:
     css = CSS_FILE.read_text(encoding="utf-8")
     js = JS_FILE.read_text(encoding="utf-8")
     data = json.dumps(page_data(n), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    words = read_words()
     body = "".join([
-        section_sentence(n), section_brief(n), section_method(n), section_table(n), section_choice(n), section_rows(n),
-        section_explain(n),
+        section_sentence(n), section_brief(n, words), section_method(n), section_table(n), section_choice(n, words), section_rows(n),
+        section_explain(n, words),
         '\n<div class="band"><div class="wrap"><p class="band-t">מעבר למבוקש</p>'
         '<p>פרקים א עד ו: מה שבדקתי אחרי ארבעת הדברים שהמשימה ביקשה.</p></div></div>',
         section_where(n), section_run(n), section_live(n), section_future(n), section_inside(n), section_reproduce(n),
