@@ -1,4 +1,5 @@
-"""Write docs/v2/: the M3 hand-in page, version 2. Version 1 (docs/index.html, scripts/m3_page.py) stays as it is.
+"""Write docs/: the M3 hand-in page, the main one. Version 1 (scripts/m3_page.py), the short first page, is kept
+at docs/v1/index.html, and the footer here links to it.
 
 The same four things the brief asks for (the slide of 16.12), each done more fully, and then more:
   1. the five models against the baseline and the simple rule, in one table on the test, with both errors
@@ -18,8 +19,8 @@ Every number is computed here from files the scripts wrote, none typed by hand:
   models/m3_extra.json                                   (scripts/m3_extra.py)
   models/shoulder_lift_m3.joblib, models/m3_model_info.json, models/shoulder_lift_m3_band.json
   data/dummy_arm_clean.parquet                           (the usual pose of the arm, for the planned move)
-It writes three files: docs/v2/index.html, and two it loads only when asked: docs/v2/rows.bin (every row of the
-test, for the draws and the run view) and docs/v2/model.bin (the chosen model's trees, for the model in the page).
+It writes three files: docs/index.html, and two it loads only when asked: docs/rows.bin (every row of the test,
+for the draws and the run view) and docs/model.bin (the chosen model's trees, for the model in the page).
 The style and the code of the page are in scripts/m3_page_v2.css and scripts/m3_page_v2.js, put inside the page,
 and so is its typeface (the two font files in scripts/m3_fonts/): the page asks no other server for anything.
 
@@ -49,7 +50,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))  # features.py is in the repo root
 from features import CYCLE, FEATURES, JOINT, JOINTS, MOVES, MOVING, UPRIGHT, Y  # noqa: E402
 
-OUT_DIR = ROOT / "docs" / "v2"
+OUT_DIR = ROOT / "docs"  # the main hand-in page; version 1 is kept at docs/v1/
 PAGE = OUT_DIR / "index.html"
 ROWS_BIN = OUT_DIR / "rows.bin"
 MODEL_BIN = OUT_DIR / "model.bin"
@@ -1569,7 +1570,7 @@ def page(n: dict, rows_size: int, model_size: int) -> str:
 {body}
 </main>
 <footer class="foot"><div class="wrap">
-  <p>גרסה 2 של העמוד. כל מספר בו מחושב על ידי {code("scripts/m3_page_v2.py")} מהקבצים שכתבו הסקריפטים של M3, ובדיקה אוטומטית ({code("tests/test_m3_page_v2.py")}) מוודאת שהעמוד ושני קובצי הנתונים שלו מעודכנים, ושהמודל שבעמוד חוזה בדיוק כמו המודל השמור. <a href="../">גרסה 1 של העמוד</a>, הקצרה, עדיין כאן.</p>
+  <p>גרסה 2 של העמוד. כל מספר בו מחושב על ידי {code("scripts/m3_page_v2.py")} מהקבצים שכתבו הסקריפטים של M3, ובדיקה אוטומטית ({code("tests/test_m3_page_v2.py")}) מוודאת שהעמוד ושני קובצי הנתונים שלו מעודכנים, ושהמודל שבעמוד חוזה בדיוק כמו המודל השמור. <a href="v1/">גרסה 1 של העמוד</a>, הקצרה, עדיין כאן.</p>
 </div></footer>
 <script id="page-data" type="application/json">{data}</script>
 <script>{js}</script>

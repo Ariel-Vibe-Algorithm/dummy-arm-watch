@@ -1,4 +1,6 @@
-"""Write docs/index.html: the M3 hand-in page (the brief shown on 16.12.2026: one page, at a public address).
+"""Write docs/v1/index.html: the M3 hand-in page, version 1 (the brief shown on 16.12.2026: one page, at a public
+address). Version 2 (scripts/m3_page_v2.py) is the main page at docs/index.html; this short first version is kept
+reachable at /v1/, and the version-2 footer links to it.
 
 The page holds four things, each computed here from files the training wrote, none typed by hand:
   1. the five models against the baseline and the simple rule, in one table on the test, with both errors
@@ -11,7 +13,7 @@ The MAE columns are those of models/m3_comparison.csv (the mean of the 5 folds, 
 the two errors, the 30 rows and the 10,000 draws are computed here from the predictions.
 
 Run from the repo root:  .venv/bin/python scripts/m3_page.py        (a few seconds)
-GitHub Pages serves docs/ of main at https://ariel-vibe-algorithm.github.io/dummy-arm-watch/
+GitHub Pages serves docs/ of main; this version is at https://ariel-vibe-algorithm.github.io/dummy-arm-watch/v1/
 tests/test_m3_page.py checks that the page on disk is the page this script writes now.
 """
 
@@ -25,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGE = ROOT / "docs" / "index.html"
+PAGE = ROOT / "docs" / "v1" / "index.html"
 PREDICTIONS = ROOT / "data" / "m3_predictions.parquet"
 COMPARISON = ROOT / "models" / "m3_comparison.csv"
 AFTER = ROOT / "models" / "m3_new_runs.json"
