@@ -1,0 +1,150 @@
+"""docs/v2/ (the M3 page, version 2) is what scripts/m3_page_v2.py writes now, and the model inside it predicts like
+the saved model: its file (model.bin) read back in Python, and the page's own code run in node."""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+import m3_page_v2 as v2  # noqa: E402
+from features import CYCLE, FEATURES, JOINT, JOINTS, add_features, from_commands, plan_move, predict_lag  # noqa: E402
+
+# Planned moves the page's code and Python must agree on: (start, end, speed), with half speeds as the page asks for.
+PLANS = [(-65, -45, 20), (-45, -65, 20), (-65, -45, 10), (-70, 30, 60), (30, -70, 37), (-30, 20, 11.5), (-50, -49, 5), (0, -14, 2.5)]
+
+NODE_SCRIPT = r"""
+const fs = require("fs"), vm = require("vm");
+const [jsPath, pagePath, modelPath, plans] = process.argv.slice(2);
+const sandbox = { module: { exports: {} }, TextDecoder };
+vm.runInNewContext(fs.readFileSync(jsPath, "utf8"), sandbox);
+const html = fs.readFileSync(pagePath, "utf8");
+const data = JSON.parse(html.match(/<script id="page-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+const core = sandbox.module.exports.m3Core(data.live);
+const buf = fs.readFileSync(modelPath);
+const model = core.parseModel(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+const check = data.live.check.inputs.map(row => core.predict(model, row));
+const planned = JSON.parse(plans).map(([a, b, v]) => {
+  const rows = core.planInputs(a, b, v);
+  return { rows, lag: rows.map(row => core.predict(model, row)) };
+});
+process.stdout.write(JSON.stringify({ check, planned, rest: data.live.rest }));
+"""
+
+
+@pytest.fixture(scope="module")
+def built() -> dict:
+    return v2.build()
+
+
+@pytest.fixture(scope="module")
+def page(built) -> str:
+    return built[v2.PAGE].decode("utf-8")
+
+
+def test_the_files_are_up_to_date(built):
+    for path, blob in built.items():
+        assert path.exists(), f"{path.relative_to(ROOT)} is missing: run .venv/bin/python scripts/m3_page_v2.py"
+        assert path.read_bytes() == blob, f"{path.relative_to(ROOT)} is not what scripts/m3_page_v2.py writes now: run it"
+
+
+def test_the_four_parts_of_the_brief_are_there(page):
+    for part in ("table", "choice", "rows", "explain"):
+        assert f'<section id="{part}"' in page
+    compare = re.search(r'<table class="compare" id="compare">.*?<tbody>(.*?)</tbody>', page, re.S).group(1)
+    assert compare.count("<tr") == len(v2.KEYS)  # the baseline, the rule and the five models
+    rows = re.search(r'<tbody id="rows-body">(.*?)</tbody>', page, re.S).group(1)
+    assert rows.count("<tr") == v2.ROWS
+
+
+def test_the_page_data_is_json_and_closes_no_script(page):
+    raw = re.search(r'<script id="page-data" type="application/json">(.*?)</script>', page, re.S).group(1)
+    data = json.loads(raw)
+    assert len(data["official"]) == v2.ROWS and data["chosen"] == "hgb"
+    assert "</" not in raw
+
+
+def test_model_bin_walks_like_the_saved_model(built):
+    """The trees as the page reads them give exactly scikit-learn's predictions: on the fixed check of
+    models/m3_model_info.json, and on 3,000 cycles of the data."""
+    mine = v2.read_model(built[v2.MODEL_BIN])
+    info = json.loads(v2.INFO.read_text(encoding="utf-8"))
+    assert np.array_equal(v2.walk(mine, np.array(info["check"]["inputs"])), np.array(info["check"]["lag"]))
+    model = joblib.load(v2.MODEL)
+    clean = add_features(pd.read_parquet(v2.CLEAN))
+    sample = clean.sample(3_000, random_state=0)
+    assert np.array_equal(v2.walk(mine, sample[FEATURES].to_numpy(float)), predict_lag(model, sample))
+
+
+def test_rows_bin_holds_every_row_of_the_test(built):
+    blob = built[v2.ROWS_BIN]
+    assert blob[:4] == b"ROW1"
+    n = int(np.frombuffer(blob, "<u4", 1, 4)[0])
+    pred = pd.read_parquet(v2.PREDICTIONS)
+    assert n == len(pred)
+    at = 8
+    truth = {"t": pred["t"], "command": pred["command"], "speed": pred["speed"], "lag": pred["lag"],
+             "model": pred["pred_hgb"], "line": pred["pred_line"]}
+    for name, kind, scale in v2.ROW_COLUMNS:
+        values = np.frombuffer(blob, kind, n, at) / scale
+        assert np.abs(values - truth[name].to_numpy(float)).max() <= 0.5 / scale + 1e-9, name
+        at += 2 * n
+    assert np.array_equal(np.frombuffer(blob, "u1", n, at).astype(bool), pred["moving"].to_numpy(bool))
+    assert at + n == len(blob)
+
+
+def web_plan(start: float, end: float, speed: float, rest: np.ndarray) -> pd.DataFrame:
+    """features.plan_move as the web version of the app computes it: numpy in WebAssembly multiplies each command by
+    1/6 and then adds, in order (numpy on a Mac fuses the two, which can change the last digit). The rest is
+    features.from_commands itself."""
+    move = plan_move(start, end, speed, rest)  # for its length and the other joints
+    steps = max(1, round(abs(end - start) / speed / CYCLE))
+    still = round(1.0 / CYCLE)
+    line = np.concatenate([np.full(still, float(start)), np.linspace(start, end, steps + 1), np.full(still, float(end))])
+    width, n = round(0.2 / CYCLE), len(line)
+    smooth = []
+    for i in range(n):
+        total = 0.0
+        for j in range(width):
+            total += float(line[min(n - 1, max(0, i - width // 2 + j))]) * (1 / width)
+        smooth.append(total)
+    move[:, JOINTS.index(JOINT)] = smooth
+    return from_commands(move)
+
+
+def test_the_page_code_predicts_like_python(built, tmp_path):
+    """The page's own JavaScript (m3Core in scripts/m3_page_v2.js), run in node: the 40 check cycles give exactly the
+    predictions Python saved, and a planned move gives exactly the inputs and the predictions of the web version of
+    the app (and the inputs of features.py on this computer to 1e-9)."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    script = tmp_path / "run.js"
+    script.write_text(NODE_SCRIPT, encoding="utf-8")
+    page = tmp_path / "index.html"
+    page.write_bytes(built[v2.PAGE])
+    model_file = tmp_path / "model.bin"
+    model_file.write_bytes(built[v2.MODEL_BIN])
+    done = subprocess.run([node, str(script), str(v2.JS_FILE), str(page), str(model_file), json.dumps(PLANS)],
+                          capture_output=True, text=True, timeout=120, check=True)
+    out = json.loads(done.stdout)
+    info = json.loads(v2.INFO.read_text(encoding="utf-8"))
+    assert out["check"] == info["check"]["lag"]  # every digit
+    model = joblib.load(v2.MODEL)
+    for (start, end, speed), got in zip(PLANS, out["planned"]):
+        frame = from_commands(plan_move(start, end, speed, np.array(out["rest"])))
+        rows = np.array(got["rows"])
+        assert rows.shape == (len(frame), len(FEATURES))
+        assert np.allclose(rows, frame[FEATURES].to_numpy(float), rtol=0, atol=1e-9), (start, end, speed)
+        web = web_plan(start, end, speed, np.array(out["rest"]))
+        assert np.array_equal(rows, web[FEATURES].to_numpy(float)), (start, end, speed)
+        assert got["lag"] == predict_lag(model, web).tolist(), (start, end, speed)
