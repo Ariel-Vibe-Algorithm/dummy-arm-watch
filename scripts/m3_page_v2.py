@@ -20,7 +20,8 @@ Every number is computed here from files the scripts wrote, none typed by hand:
   data/dummy_arm_clean.parquet                           (the usual pose of the arm, for the planned move)
 It writes three files: docs/v2/index.html, and two it loads only when asked: docs/v2/rows.bin (every row of the
 test, for the draws and the run view) and docs/v2/model.bin (the chosen model's trees, for the model in the page).
-The style and the code of the page are in scripts/m3_page_v2.css and scripts/m3_page_v2.js, put inside the page.
+The style and the code of the page are in scripts/m3_page_v2.css and scripts/m3_page_v2.js, put inside the page,
+and so is its typeface (the two font files in scripts/m3_fonts/): the page asks no other server for anything.
 
 Run from the repo root:  .venv/bin/python scripts/m3_page_v2.py        (a few seconds)
 tests/test_m3_page_v2.py checks that the three files are what this script writes now, and that model.bin predicts
@@ -29,6 +30,7 @@ exactly like the saved model.
 
 from __future__ import annotations
 
+import base64
 import functools
 import hashlib
 import json
@@ -53,6 +55,12 @@ ROWS_BIN = OUT_DIR / "rows.bin"
 MODEL_BIN = OUT_DIR / "model.bin"
 CSS_FILE = ROOT / "scripts" / "m3_page_v2.css"
 JS_FILE = ROOT / "scripts" / "m3_page_v2.js"
+FONT_DIR = ROOT / "scripts" / "m3_fonts"
+FONT_FACES = [  # the page's typeface, Noto Sans Hebrew (scripts/m3_fonts/README.md): each file, and the characters it holds
+    ("NotoSansHebrew-hebrew.woff2", "U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F"),
+    ("NotoSansHebrew-latin.woff2", "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, "
+                                   "U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"),
+]
 
 PREDICTIONS = ROOT / "data" / "m3_predictions.parquet"
 CLEAN = ROOT / "data" / "dummy_arm_clean.parquet"
@@ -1517,6 +1525,17 @@ def page_data(n: dict) -> dict:
     }
 
 
+def font_css() -> str:
+    """The page's typeface, inside the page itself: no other server is asked for anything, and the title never shows
+    in another font first. The ranges are the ones Google's own stylesheet gives the two files."""
+    faces = []
+    for name, chars in FONT_FACES:
+        data = base64.b64encode((FONT_DIR / name).read_bytes()).decode("ascii")
+        faces.append('@font-face { font-family: "Noto Sans Hebrew"; font-style: normal; font-weight: 100 900; font-stretch: 62.5% 100%; '
+                     f'font-display: swap; src: url(data:font/woff2;base64,{data}) format("woff2"); unicode-range: {chars}; }}')
+    return "\n".join(faces)
+
+
 def page(n: dict, rows_size: int, model_size: int) -> str:
     css = CSS_FILE.read_text(encoding="utf-8")
     js = JS_FILE.read_text(encoding="utf-8")
@@ -1539,11 +1558,9 @@ def page(n: dict, rows_size: int, model_size: int) -> str:
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f3c300">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23f3c300'/%3E%3Cpath d='M5 21c4 0 4-10 8-10s4 6 7 6 3-3 7-3' fill='none' stroke='%231d1d1f' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Hebrew:wdth,wght@62.5..100,100..900&amp;display=swap">
 <script>try{{var m=localStorage.getItem("m3-theme");if(m)document.documentElement.dataset.theme=m}}catch(e){{}}</script>
-<style>{css}</style>
+<style>{font_css()}
+{css}</style>
 </head>
 <body>
 <div class="tip" id="tip" role="tooltip" hidden></div>
