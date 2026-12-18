@@ -47,6 +47,13 @@ table.small{width:auto;min-width:min(100%,520px)}
 .defs div{display:grid;grid-template-columns:170px 1fr;gap:12px}
 .defs dt{font-weight:700}.defs dd{margin:0}
 .note{color:var(--ink-2);font-size:14px;margin:8px 0 0}
+h3{font-size:17px;line-height:1.4;margin:20px 0 6px}
+.own{margin:14px 0 18px;padding:12px 18px 14px;background:var(--chosen);border-inline-start:5px solid var(--accent);border-radius:10px;border-start-start-radius:0;border-end-start-radius:0}
+.own>p{margin:.5em 0 0;font-size:16.5px}
+.own>.own-who{margin:0;font-size:12.5px;font-weight:700;color:var(--ink-2)}
+.own.waiting{background:none;outline:1.5px dashed var(--axis);outline-offset:-1.5px;border-inline-start-style:dashed}
+.own.waiting>.own-wait{color:var(--ink-2)}
+.own code{font-size:13px}
 .reasons{padding-inline-start:20px;margin:8px 0}
 .reasons li{margin:6px 0}
 figure.chart{margin:18px 0 6px;position:relative}
@@ -118,15 +125,16 @@ section,.box{padding:16px 14px}.defs div{grid-template-columns:1fr;gap:0}th,td{p
 </section>
 
 <section id="choice">
-  <h2><span class="n">2</span> המודל שבחרתי: עצים בבוסטינג (HistGradientBoosting)</h2>
-  <p class="lead">הכלל לבחירה נקבע לפני שראיתי את התוצאות: <strong>הטעות הממוצעת הקטנה ביותר, בתנאי שהמודל מנצח גם את הכלל הפשוט כשהכתף זזה.</strong></p>
+  <h2><span class="n">2</span> הבחירה, ולמה</h2>
+  <div class="own waiting" id="own-choice"><p class="own-who">במילים של איתן</p><p class="own-wait">עוד לא נכתב. כאן איתן כותב איזה מודל הוא מגיש, ולמה. (החלק "הבחירה" בקובץ <code dir="ltr">docs/m3/my_words.md</code>)</p></div>
+  <h3>עובדות לבחירה</h3>
   <ul class="reasons">
-    <li><strong>הטעות הקטנה ביותר:</strong> 0.071°, בערך פי 7 פחות מה-baseline (0.495°), ובערך פי 2.7 פחות מהכלל הפשוט (0.195°).</li>
-    <li><strong>מנצח את הכלל הפשוט גם כשהכתף זזה:</strong> 0.156° מול 0.635°. הכלל הפשוט לא ניצח אף אחד מהמודלים, ולכן מגישים מודל ולא את הכלל.</li>
-    <li><strong>הכי מעט משתי הטעויות.</strong> מבין חמשת המודלים, הוא טועה הכי מעט גם בהערכת חסר (1.4%) וגם בהערכת יתר (1.0%).</li>
-    <li><strong>יער אקראי (Random Forest) כמעט שווה לו</strong> (0.078°), אבל הקובץ שלו גדול פי 20 (19.5 MB מול 975 KB), והוא חוזה לאט פי 1.6. באפליקציה שרצה בדפדפן זה משנה.</li>
-    <li><strong>הוא לא שינן:</strong> על ההרצות שלמד ממנן הוא טועה ב-0.030°, ועל הרצות שלא ראה ב-0.071°. בטבלה מופיע המספר של ההרצות שלא ראה.</li>
-    <li><strong>הוא בתוך האפליקציה:</strong> בלשונית "M3: המודל" בוחרים תנועה של הכתף ומקבלים חיזוי של הפיגור. <a href="https://dummy-arm-watch.vercel.app/app/">לפתוח את האפליקציה</a>.</li>
+    <li><strong>הטעות הממוצעת:</strong> עצים בבוסטינג (HistGradientBoosting) <bdi dir="ltr">0.071°</bdi>, בערך פי 7 פחות מה-baseline (<bdi dir="ltr">0.495°</bdi>), ובערך פי 2.7 פחות מהכלל הפשוט (<bdi dir="ltr">0.195°</bdi>). הכלל הפשוט טועה יותר מכל חמשת המודלים.</li>
+    <li><strong>כשהכתף זזה:</strong> <bdi dir="ltr">0.156°</bdi>, מול <bdi dir="ltr">0.635°</bdi> של הכלל הפשוט.</li>
+    <li><strong>שתי הטעויות:</strong> 1.4% הערכת חסר ו-1.0% הערכת יתר. הכי מעט משתיהן מבין חמשת המודלים.</li>
+    <li><strong>יער אקראי (Random Forest):</strong> <bdi dir="ltr">0.078°</bdi>. הקובץ שלו 19.5 MB, מול 975 KB, והחיזוי שלו איטי פי 1.6.</li>
+    <li><strong>על ההרצות שלמד מהן, ועל הרצות שלא ראה:</strong> <bdi dir="ltr">0.030°</bdi> מול <bdi dir="ltr">0.071°</bdi>. בטבלה מופיע המספר של ההרצות שלא ראה.</li>
+    <li><strong>הכלל שבקוד:</strong> <bdi dir="ltr">scripts/train_m3.py</bdi> בוחר את המודל עם הטעות הממוצעת הקטנה ביותר, אם הוא טועה פחות מהכלל הפשוט גם כשהכתף זזה. לפי הכלל הזה הוא בחר בעצים בבוסטינג (HistGradientBoosting), ובו משתמשת הלשונית "M3: המודל" ב<a href="https://dummy-arm-watch.vercel.app/app/">אפליקציה</a>.</li>
   </ul>
 </section>
 
@@ -146,19 +154,22 @@ section,.box{padding:16px 14px}.defs div{grid-template-columns:1fr;gap:0}th,td{p
 </section>
 
 <section id="explain">
-  <h2><span class="n">4</span> ההסבר: ה-30 מול המספר על כל ה-test</h2>
+  <h2><span class="n">4</span> ההסבר: ה-30 מול המספר על כל ה-test, ושורה שהמודל טעה בה</h2>
   <div class="scroll"><table class="small">
     <thead><tr><th scope="col"></th><th scope="col">על 30 השורות</th><th scope="col">על כל ה-test (89,587 שורות)</th></tr></thead>
     <tbody><tr><th scope="row">המודל שבחרתי</th><td class="num">0.074°</td><td class="num">0.071°</td></tr><tr><th scope="row">ה-baseline</th><td class="num">0.448°</td><td class="num">0.495°</td></tr><tr><th scope="row">הכלל הפשוט</th><td class="num">0.216°</td><td class="num">0.195°</td></tr><tr><th scope="row">שורות שבהן הכתף זזה</th><td class="num">6 מתוך 30 (20%)</td><td class="num">17.1%</td></tr></tbody>
   </table></div>
-  <p>על 30 השורות המודל טעה בממוצע <strong>0.074°</strong>, ועל כל ה-test <strong>0.071°</strong>. כמעט אותו דבר, אבל זה גם קצת מזל. למה:</p>
+  <div class="own waiting" id="own-explain"><p class="own-who">במילים של איתן</p><p class="own-wait">עוד לא נכתב. כאן איתן כותב כמה קרובה הטעות על 30 השורות לטעות על כל ה-test, ולמה. (החלק "30 השורות מול כל ה-test" בקובץ <code dir="ltr">docs/m3/my_words.md</code>)</p></div>
+  <h3>השורה שהמודל טעה בה</h3>
+  <p>ב-30 השורות יש שורה אחת שהמודל טעה בה ביותר מ-0.5°:</p>
+  <dl class="defs"><div><dt>בטבלה של פרק 3</dt><dd>שורה 18</dd></div><div><dt>ההרצה</dt><dd><bdi dir="ltr">edge-14</bdi></dd></div><div><dt>השנייה</dt><dd>35.7</dd></div><div><dt>הכתף</dt><dd>זזה, 40° בשנייה</dd></div><div><dt>מה היה</dt><dd>1.85°</dd></div><div><dt>מה המודל אמר</dt><dd>2.62°</dd></div><div><dt>הטעות</dt><dd>0.77°, הערכת יתר: אמר יותר ממה שהיה</dd></div><div><dt>מהטעות של 30 השורות</dt><dd>35%</dd></div></dl>
+  <div class="own waiting" id="own-wrong"><p class="own-who">במילים של איתן</p><p class="own-wait">עוד לא נכתב. כאן איתן כותב על השורה הזו: למה לדעתו המודל טעה בה. (החלק "השורה שהמודל טעה בה" בקובץ <code dir="ltr">docs/m3/my_words.md</code>)</p></div>
+  <h3>המספרים מאחורי ההסבר</h3>
   <ul class="reasons">
-    <li><strong>ברוב השורות הכתף עומדת, ושם הטעות זעירה.</strong> ב-24 השורות שבהן היא עמדה המודל טעה בממוצע 0.038°, וב-6 השורות שבהן היא זזה 0.220°. לכן הממוצע של 30 שורות תלוי בעיקר בכמה שורות של תנועה נפלו בהגרלה.</li>
-    <li><strong>שורה אחת שווה הרבה.</strong> בשורה <bdi dir="ltr">edge-14</bdi> (שנייה 35.7) הכתף זזה 40° בשנייה, והמודל טעה ב-0.77°. השורה הזו לבדה היא 0.026° מתוך ה-0.074°, כלומר 35% מהטעות של 30 השורות.</li>
-    <li><strong>הגרלה אחרת הייתה נותנת מספר אחר.</strong> כשמגרילים 30 שורות שוב ושוב (10,000 פעמים), הטעות הממוצעת יוצאת בין 0.033° ל-0.146° ב-95% מהפעמים (הגרף). ב-60% מההגרלות היא יוצאת <em>קטנה</em> מ-0.071°, כי הטעויות הגדולות נדירות: הגרלה שלא תפסה אף אחת מהן נראית טוב מהאמת, והגרלה שתפסה אחת קופצת למעלה.</li>
-    <li><strong>מה כן יציב:</strong> בכל 10,000 ההגרלות המודל טעה פחות מה-baseline, וב-99.7% מההגרלות גם פחות מהכלל הפשוט.</li>
+    <li><strong>עמידה ותנועה:</strong> ב-24 השורות שבהן הכתף עמדה המודל טעה בממוצע 0.038°, וב-6 השורות שבהן היא זזה 0.220°.</li>
+    <li><strong>10,000 הגרלות של 30 שורות:</strong> הטעות הממוצעת של המודל יצאה בין 0.033° ל-0.146° ב-95% מהן (הגרף), וב-60% מהן היא יצאה קטנה מ-0.071°.</li>
+    <li><strong>מי טוב יותר:</strong> בכל 10,000 ההגרלות המודל טעה פחות מה-baseline, וב-99.7% מההגרלות פחות מהכלל הפשוט.</li>
   </ul>
-  <p class="lead">המסקנה: 30 שורות מראות <em>איך</em> המודל עובד. כדי לדעת <em>כמה</em> הוא טועה צריך את כל ה-test, ולכן בטבלה למעלה מופיע המספר על כל ה-test.</p>
   
   <figure class="chart">
     <svg viewBox="0 0 720 278" role="img" aria-labelledby="hist-cap" dir="ltr">
@@ -178,10 +189,10 @@ section,.box{padding:16px 14px}.defs div{grid-template-columns:1fr;gap:0}th,td{p
 
 <section id="limits">
   <h2>איפה הוא נכשל</h2>
-  <p>המודל אומן על 45 הרצות על השולחן, בנובמבר. בדצמבר Dummy עבר לעגלה, ושם המודל טעה ב-1.161°, יותר מה-baseline (1.063°): זה drift. הכתף עולה לעמידה מלמטה, נגד הכובד, ונעצרת כ-1.6° לפני הפקודה, ובאימון זה כמעט לא קרה. התיקון, ומה עוד הוא לא יודע, ב<a href="https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch/blob/main/docs/m3/model_card.md">כרטיס המודל</a>.</p>
+  <p>המודל אומן על 45 הרצות על השולחן, בנובמבר. בדצמבר Dummy עבר לעגלה, ושם המודל טעה ב-1.161°, יותר מה-baseline (<bdi dir="ltr">1.063°</bdi>): זה drift. הכתף עולה לעמידה מלמטה, נגד הכובד, ונעצרת כ-1.6° לפני הפקודה, ובאימון זה כמעט לא קרה. התיקון, ומה עוד הוא לא יודע, ב<a href="https://github.com/Ariel-Vibe-Algorithm/dummy-arm-watch/blob/main/docs/m3/model_card.md">כרטיס המודל</a>.</p>
 </section>
 <footer>
-  כל מספר בעמוד מחושב, לא מוקלד: <code dir="ltr">scripts/m3_page.py</code> קורא את החיזויים של כל שורה (<code dir="ltr">data/m3_predictions.parquet</code>, שכתב <code dir="ltr">scripts/train_m3.py</code>) ואת טבלת ההשוואה (<code dir="ltr">models/m3_comparison.csv</code>), וכותב את העמוד הזה. בדיקה אוטומטית (<code dir="ltr">tests/test_m3_page.py</code>) מוודאת שהעמוד מעודכן. ההגרלות: numpy, seed=23 ל-30 השורות ו-seed=0 ל-10,000 ההגרלות.
+  כל מספר בעמוד מחושב, לא מוקלד: <code dir="ltr">scripts/m3_page.py</code> קורא את החיזויים של כל שורה (<code dir="ltr">data/m3_predictions.parquet</code>, שכתב <code dir="ltr">scripts/train_m3.py</code>) ואת טבלת ההשוואה (<code dir="ltr">models/m3_comparison.csv</code>), וכותב את העמוד הזה. המילים של איתן בפרקים 2 ו-4 באות כמו שהן מ-<code dir="ltr">docs/m3/my_words.md</code>. בדיקה אוטומטית (<code dir="ltr">tests/test_m3_page.py</code>) מוודאת שהעמוד מעודכן. ההגרלות: numpy, seed=23 ל-30 השורות ו-seed=0 ל-10,000 ההגרלות. <a href="../">העמוד המלא</a>, עם כל הבדיקות שמעבר למבוקש.
 </footer>
 </main>
 <script>

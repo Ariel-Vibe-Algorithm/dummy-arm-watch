@@ -4,15 +4,20 @@ reachable at /v1/, and the version-2 footer links to it.
 
 The page holds four things, each computed here from files the training wrote, none typed by hand:
   1. the five models against the baseline and the simple rule, in one table on the test, with both errors
-  2. the chosen model, and why
+  2. the choice and why, in the operator's own words, and under them only facts
   3. 30 random rows of the test: what the lag was, and what the model said
-  4. those 30 against the number on the whole test
+  4. those 30 against the number on the whole test, and the row the model got wrong, in the operator's own words,
+     and under them only the numbers
+The words in parts 2 and 4 are the operator's (the brief v3, 16.12: Claude builds the page, the students write the
+choice and the explanation). They come from docs/m3/my_words.md, read and shown exactly as on the main page
+(read_words and own_words of scripts/m3_page_v2.py); a part not written yet shows as a marked place.
 "The test" = every row of the clean data, each predicted by models that never saw its run (5 folds by run, the
 setting chosen inside the train runs only): data/m3_predictions.parquet, written by scripts/train_m3.py.
 The MAE columns are those of models/m3_comparison.csv (the mean of the 5 folds, as in baseline.md and the README);
 the two errors, the 30 rows and the 10,000 draws are computed here from the predictions.
 
 Run from the repo root:  .venv/bin/python scripts/m3_page.py        (a few seconds)
+scripts/m3_page_v2.py writes this page too, so the one command in docs/m3/my_words.md keeps both pages up to date.
 GitHub Pages serves docs/ of main; this version is at https://ariel-vibe-algorithm.github.io/dummy-arm-watch/v1/
 tests/test_m3_page.py checks that the page on disk is the page this script writes now.
 """
@@ -25,6 +30,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from m3_page_v2 import own_words, read_words  # the operator's words: the same file, read and shown as on the main page
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "docs" / "v1" / "index.html"
@@ -56,6 +62,12 @@ SHORT = {  # the names in the table, short enough for a phone
 
 def deg(x: float, places: int = 3) -> str:
     return f"{x:.{places}f}°"
+
+
+def num(x: float, places: int = 3) -> str:
+    """Degrees inside a Hebrew line, kept whole and in their place: right after a Latin word a bare number joins the
+    word and is read before it ("(HistGradientBoosting) 0.071°" came out as "0.071° (HistGradientBoosting)")."""
+    return f'<bdi dir="ltr">{deg(x, places)}</bdi>'
 
 
 def pct(x: float) -> str:
@@ -97,6 +109,7 @@ def numbers() -> dict:
     spread = absolute[chosen][draws].mean(axis=1)
 
     worst = sample.loc[sample["err"].idxmax()]
+    worst_pos = list(sample.index).index(sample["err"].idxmax()) + 1  # its number in the table of part 3
     cart = next(g for g in after["groups"] if g["group"] == "cart")
     return {
         "rows": len(pred),
@@ -111,6 +124,8 @@ def numbers() -> dict:
         "sample_mae_moving": float(sample.loc[sample["moving"], "err"].mean()),
         "sample_mae_standing": float(sample.loc[~sample["moving"], "err"].mean()),
         "worst": worst,
+        "worst_pos": worst_pos,
+        "sample_wrong": int((sample["err"] > WRONG_BY).sum()),
         "worst_share": float(worst["err"] / sample["err"].sum()),
         "spread": spread,
         "spread_low": float(np.percentile(spread, 2.5)),
@@ -173,28 +188,26 @@ def section_table(n: dict) -> str:
 </section>"""
 
 
-def section_choice(n: dict) -> str:
+def section_choice(n: dict, words: dict) -> str:
+    """Part 2: the choice and why, in the operator's own words, and under them only facts, with no reasons given."""
     t, models, chosen = n["table"], n["models"], n["chosen"]
     c, mean, line = t.loc[chosen], t.loc["mean"], t.loc["line"]
     runner = models.drop(index=chosen)["mae_all"].idxmin()
     r = t.loc[runner]
+    rule_beaten = bool((models["mae_all"] < line["mae_all"]).all())
     lowest_both = models["under"].idxmin() == chosen and models["over"].idxmin() == chosen
-    both = (
-        f"<li><strong>הכי מעט משתי הטעויות.</strong> מבין חמשת המודלים, הוא טועה הכי מעט גם בהערכת חסר ({pct(c['under'])}) וגם בהערכת יתר ({pct(c['over'])}).</li>"
-        if lowest_both
-        else ""
-    )
     return f"""
 <section id="choice">
-  <h2><span class="n">2</span> המודל שבחרתי: {escape(SHORT[chosen])}</h2>
-  <p class="lead">הכלל לבחירה נקבע לפני שראיתי את התוצאות: <strong>הטעות הממוצעת הקטנה ביותר, בתנאי שהמודל מנצח גם את הכלל הפשוט כשהכתף זזה.</strong></p>
+  <h2><span class="n">2</span> הבחירה, ולמה</h2>
+  {own_words("choice", words["choice"])}
+  <h3>עובדות לבחירה</h3>
   <ul class="reasons">
-    <li><strong>הטעות הקטנה ביותר:</strong> {deg(c['mae_all'])}, בערך פי {mean['mae_all'] / c['mae_all']:.0f} פחות מה-baseline ({deg(mean['mae_all'])}), ובערך פי {line['mae_all'] / c['mae_all']:.1f} פחות מהכלל הפשוט ({deg(line['mae_all'])}).</li>
-    <li><strong>מנצח את הכלל הפשוט גם כשהכתף זזה:</strong> {deg(c['mae_moving'])} מול {deg(line['mae_moving'])}. הכלל הפשוט לא ניצח אף אחד מהמודלים, ולכן מגישים מודל ולא את הכלל.</li>
-    {both}
-    <li><strong>{escape(SHORT[runner])} כמעט שווה לו</strong> ({deg(r['mae_all'])}), אבל הקובץ שלו גדול פי {r['file_kb'] / c['file_kb']:.0f} ({r['file_kb'] / 1024:.1f} MB מול {c['file_kb']:.0f} KB), והוא חוזה לאט פי {r['predict_ms_1000'] / c['predict_ms_1000']:.1f}. באפליקציה שרצה בדפדפן זה משנה.</li>
-    <li><strong>הוא לא שינן:</strong> על ההרצות שלמד ממנן הוא טועה ב-{deg(c['train_mae_all'])}, ועל הרצות שלא ראה ב-{deg(c['mae_all'])}. בטבלה מופיע המספר של ההרצות שלא ראה.</li>
-    <li><strong>הוא בתוך האפליקציה:</strong> בלשונית "M3: המודל" בוחרים תנועה של הכתף ומקבלים חיזוי של הפיגור. <a href="{APP}">לפתוח את האפליקציה</a>.</li>
+    <li><strong>הטעות הממוצעת:</strong> {escape(SHORT[chosen])} {num(c['mae_all'])}, בערך פי {mean['mae_all'] / c['mae_all']:.0f} פחות מה-baseline ({num(mean['mae_all'])}), ובערך פי {line['mae_all'] / c['mae_all']:.1f} פחות מהכלל הפשוט ({num(line['mae_all'])}). {"הכלל הפשוט טועה יותר מכל חמשת המודלים." if rule_beaten else "יש מודל שטועה יותר מהכלל הפשוט."}</li>
+    <li><strong>כשהכתף זזה:</strong> {num(c['mae_moving'])}, מול {num(line['mae_moving'])} של הכלל הפשוט.</li>
+    <li><strong>שתי הטעויות:</strong> {pct(c['under'])} הערכת חסר ו-{pct(c['over'])} הערכת יתר.{" הכי מעט משתיהן מבין חמשת המודלים." if lowest_both else ""}</li>
+    <li><strong>{escape(SHORT[runner])}:</strong> {num(r['mae_all'])}. הקובץ שלו {r['file_kb'] / 1024:.1f} MB, מול {c['file_kb']:.0f} KB, והחיזוי שלו איטי פי {r['predict_ms_1000'] / c['predict_ms_1000']:.1f}.</li>
+    <li><strong>על ההרצות שלמד מהן, ועל הרצות שלא ראה:</strong> {num(c['train_mae_all'])} מול {num(c['mae_all'])}. בטבלה מופיע המספר של ההרצות שלא ראה.</li>
+    <li><strong>הכלל שבקוד:</strong> {ltr("scripts/train_m3.py")} בוחר את המודל עם הטעות הממוצעת הקטנה ביותר, אם הוא טועה פחות מהכלל הפשוט גם כשהכתף זזה. לפי הכלל הזה הוא בחר ב{escape(SHORT[chosen])}, ובו משתמשת הלשונית "M3: המודל" ב<a href="{APP}">אפליקציה</a>.</li>
   </ul>
 </section>"""
 
@@ -281,7 +294,9 @@ def histogram(n: dict) -> str:
   </figure>"""
 
 
-def section_explain(n: dict) -> str:
+def section_explain(n: dict, words: dict) -> str:
+    """Part 4: the 30 rows against the whole test, and one row the model got wrong. The explanation is the operator's
+    own words; here only the numbers behind it, and the row itself."""
     t, chosen = n["table"], n["chosen"]
     s, w = n["sample_mae"], n["worst"]
     mae = float(t.loc[chosen, "mae_all"])
@@ -294,21 +309,40 @@ def section_explain(n: dict) -> str:
     rows = "".join(f'<tr><th scope="row">{a}</th><td class="num">{b}</td><td class="num">{c}</td></tr>' for a, b, c in compare)
     pcts = [(2.5, "2.5%"), (25, "25%"), (50, "50% (החציון)"), (75, "75%"), (97.5, "97.5%")]
     pct_rows = "".join(f'<tr><th scope="row">{name}</th><td class="num">{deg(float(np.percentile(n["spread"], p)))}</td></tr>' for p, name in pcts)
+    wrong = n["sample_wrong"]
+    if wrong == 0:
+        head, lead = "השורה עם הטעות הגדולה ביותר", f"ב-30 השורות אין שורה שהמודל טעה בה ביותר מ-{WRONG_BY}°. זו השורה עם הטעות הגדולה ביותר:"
+    elif wrong == 1:
+        head, lead = "השורה שהמודל טעה בה", f"ב-30 השורות יש שורה אחת שהמודל טעה בה ביותר מ-{WRONG_BY}°:"
+    else:
+        head, lead = "שורה שהמודל טעה בה", f"ב-30 השורות יש {wrong} שורות שהמודל טעה בהן ביותר מ-{WRONG_BY}°. זו עם הטעות הגדולה ביותר:"
+    diff = w["said"] - w["lag"]
+    card = [
+        ("בטבלה של פרק 3", f"שורה {n['worst_pos']}"), ("ההרצה", ltr(str(w["run"]))), ("השנייה", f"{w['t']:.1f}"),
+        ("הכתף", f'זזה, {abs(w["speed"]):.0f}° בשנייה' if w["moving"] else "עומדת"),
+        ("מה היה", deg(w["lag"], 2)), ("מה המודל אמר", deg(w["said"], 2)),
+        ("הטעות", f"{deg(w['err'], 2)}, {'הערכת יתר: אמר יותר ממה שהיה' if diff > 0 else 'הערכת חסר: אמר פחות ממה שהיה'}"),
+        ("מהטעות של 30 השורות", f"{n['worst_share']:.0%}"),
+    ]
+    card_html = "".join(f"<div><dt>{a}</dt><dd>{b}</dd></div>" for a, b in card)
     return f"""
 <section id="explain">
-  <h2><span class="n">4</span> ההסבר: ה-30 מול המספר על כל ה-test</h2>
+  <h2><span class="n">4</span> ההסבר: ה-30 מול המספר על כל ה-test, ושורה שהמודל טעה בה</h2>
   <div class="scroll"><table class="small">
     <thead><tr><th scope="col"></th><th scope="col">על 30 השורות</th><th scope="col">על כל ה-test ({n["rows"]:,} שורות)</th></tr></thead>
     <tbody>{rows}</tbody>
   </table></div>
-  <p>על 30 השורות המודל טעה בממוצע <strong>{deg(s[chosen])}</strong>, ועל כל ה-test <strong>{deg(mae)}</strong>. כמעט אותו דבר, אבל זה גם קצת מזל. למה:</p>
+  {own_words("explain", words["explain"])}
+  <h3>{head}</h3>
+  <p>{lead}</p>
+  <dl class="defs">{card_html}</dl>
+  {own_words("wrong", words["wrong"])}
+  <h3>המספרים מאחורי ההסבר</h3>
   <ul class="reasons">
-    <li><strong>ברוב השורות הכתף עומדת, ושם הטעות זעירה.</strong> ב-{ROWS - n["sample_moving"]} השורות שבהן היא עמדה המודל טעה בממוצע {deg(n["sample_mae_standing"])}, וב-{n["sample_moving"]} השורות שבהן היא זזה {deg(n["sample_mae_moving"])}. לכן הממוצע של 30 שורות תלוי בעיקר בכמה שורות של תנועה נפלו בהגרלה.</li>
-    <li><strong>שורה אחת שווה הרבה.</strong> בשורה {ltr(str(w["run"]))} (שנייה {w["t"]:.1f}) הכתף זזה {abs(w["speed"]):.0f}° בשנייה, והמודל טעה ב-{deg(w["err"], 2)}. השורה הזו לבדה היא {w["err"] / ROWS:.3f}° מתוך ה-{deg(s[chosen])}, כלומר {n["worst_share"]:.0%} מהטעות של 30 השורות.</li>
-    <li><strong>הגרלה אחרת הייתה נותנת מספר אחר.</strong> כשמגרילים 30 שורות שוב ושוב ({DRAWS:,} פעמים), הטעות הממוצעת יוצאת בין {deg(n["spread_low"])} ל-{deg(n["spread_high"])} ב-95% מהפעמים (הגרף). ב-{n["below_all"]:.0%} מההגרלות היא יוצאת <em>קטנה</em> מ-{deg(mae)}, כי הטעויות הגדולות נדירות: הגרלה שלא תפסה אף אחת מהן נראית טוב מהאמת, והגרלה שתפסה אחת קופצת למעלה.</li>
-    <li><strong>מה כן יציב:</strong> {share_of_draws(n["beats_mean"])} המודל טעה פחות מה-baseline, ו{share_of_draws(n["beats_line"])} גם פחות מהכלל הפשוט.</li>
+    <li><strong>עמידה ותנועה:</strong> ב-{ROWS - n["sample_moving"]} השורות שבהן הכתף עמדה המודל טעה בממוצע {deg(n["sample_mae_standing"])}, וב-{n["sample_moving"]} השורות שבהן היא זזה {deg(n["sample_mae_moving"])}.</li>
+    <li><strong>{DRAWS:,} הגרלות של 30 שורות:</strong> הטעות הממוצעת של המודל יצאה בין {deg(n["spread_low"])} ל-{deg(n["spread_high"])} ב-95% מהן (הגרף), וב-{n["below_all"]:.0%} מהן היא יצאה קטנה מ-{deg(mae)}.</li>
+    <li><strong>מי טוב יותר:</strong> {share_of_draws(n["beats_mean"])} המודל טעה פחות מה-baseline, ו{share_of_draws(n["beats_line"])} פחות מהכלל הפשוט.</li>
   </ul>
-  <p class="lead">המסקנה: 30 שורות מראות <em>איך</em> המודל עובד. כדי לדעת <em>כמה</em> הוא טועה צריך את כל ה-test, ולכן בטבלה למעלה מופיע המספר על כל ה-test.</p>
   {histogram(n)}
   <details>
     <summary>המספרים של הגרף</summary>
@@ -325,7 +359,7 @@ def section_limits(n: dict) -> str:
     return f"""
 <section id="limits">
   <h2>איפה הוא נכשל</h2>
-  <p>המודל אומן על {n["runs"]} הרצות על השולחן, בנובמבר. בדצמבר Dummy עבר לעגלה, ושם המודל טעה ב-{deg(cart["mae_all"])}, יותר מה-baseline ({deg(n["cart_mean"])}): זה drift. הכתף עולה לעמידה מלמטה, נגד הכובד, ונעצרת כ-1.6° לפני הפקודה, ובאימון זה כמעט לא קרה. התיקון, ומה עוד הוא לא יודע, ב<a href="{CARD}">כרטיס המודל</a>.</p>
+  <p>המודל אומן על {n["runs"]} הרצות על השולחן, בנובמבר. בדצמבר Dummy עבר לעגלה, ושם המודל טעה ב-{deg(cart["mae_all"])}, יותר מה-baseline ({num(n["cart_mean"])}): זה drift. הכתף עולה לעמידה מלמטה, נגד הכובד, ונעצרת כ-1.6° לפני הפקודה, ובאימון זה כמעט לא קרה. התיקון, ומה עוד הוא לא יודע, ב<a href="{CARD}">כרטיס המודל</a>.</p>
 </section>"""
 
 
@@ -373,6 +407,13 @@ table.small{width:auto;min-width:min(100%,520px)}
 .defs div{display:grid;grid-template-columns:170px 1fr;gap:12px}
 .defs dt{font-weight:700}.defs dd{margin:0}
 .note{color:var(--ink-2);font-size:14px;margin:8px 0 0}
+h3{font-size:17px;line-height:1.4;margin:20px 0 6px}
+.own{margin:14px 0 18px;padding:12px 18px 14px;background:var(--chosen);border-inline-start:5px solid var(--accent);border-radius:10px;border-start-start-radius:0;border-end-start-radius:0}
+.own>p{margin:.5em 0 0;font-size:16.5px}
+.own>.own-who{margin:0;font-size:12.5px;font-weight:700;color:var(--ink-2)}
+.own.waiting{background:none;outline:1.5px dashed var(--axis);outline-offset:-1.5px;border-inline-start-style:dashed}
+.own.waiting>.own-wait{color:var(--ink-2)}
+.own code{font-size:13px}
 .reasons{padding-inline-start:20px;margin:8px 0}
 .reasons li{margin:6px 0}
 figure.chart{margin:18px 0 6px;position:relative}
@@ -412,6 +453,7 @@ b.addEventListener('pointerleave',hide);b.addEventListener('blur',hide)});
 
 def page(n: dict) -> str:
     t, chosen = n["table"], n["chosen"]
+    words = read_words()
     return f"""<!doctype html>
 <html lang="he" dir="rtl">
 <head>
@@ -443,12 +485,12 @@ def page(n: dict) -> str:
   <strong>מה זה ה-test כאן.</strong> יש {n["rows"]:,} שורות מ-{n["runs"]} הרצות של הזרוע. חילקתי את ההרצות ל-5 קבוצות. בכל פעם המודל למד מ-4 קבוצות, ונבדק על החמישית, שאת ההרצות שלה לא ראה. כך כל שורה קיבלה חיזוי ממודל שלא ראה את ההרצה שלה, וכל השורות יחד הן ה-test. החלוקה היא לפי הרצה ולא לפי שורה, כי שורות סמוכות באותה הרצה כמעט זהות: מודל שראה אחת מהן "מכיר" את השנייה.
 </div>
 {section_table(n)}
-{section_choice(n)}
+{section_choice(n, words)}
 {section_rows(n)}
-{section_explain(n)}
+{section_explain(n, words)}
 {section_limits(n)}
 <footer>
-  כל מספר בעמוד מחושב, לא מוקלד: <code dir="ltr">scripts/m3_page.py</code> קורא את החיזויים של כל שורה (<code dir="ltr">data/m3_predictions.parquet</code>, שכתב <code dir="ltr">scripts/train_m3.py</code>) ואת טבלת ההשוואה (<code dir="ltr">models/m3_comparison.csv</code>), וכותב את העמוד הזה. בדיקה אוטומטית (<code dir="ltr">tests/test_m3_page.py</code>) מוודאת שהעמוד מעודכן. ההגרלות: numpy, seed={SEED_ROWS} ל-30 השורות ו-seed={SEED_DRAWS} ל-{DRAWS:,} ההגרלות.
+  כל מספר בעמוד מחושב, לא מוקלד: <code dir="ltr">scripts/m3_page.py</code> קורא את החיזויים של כל שורה (<code dir="ltr">data/m3_predictions.parquet</code>, שכתב <code dir="ltr">scripts/train_m3.py</code>) ואת טבלת ההשוואה (<code dir="ltr">models/m3_comparison.csv</code>), וכותב את העמוד הזה. המילים של איתן בפרקים 2 ו-4 באות כמו שהן מ-<code dir="ltr">docs/m3/my_words.md</code>. בדיקה אוטומטית (<code dir="ltr">tests/test_m3_page.py</code>) מוודאת שהעמוד מעודכן. ההגרלות: numpy, seed={SEED_ROWS} ל-30 השורות ו-seed={SEED_DRAWS} ל-{DRAWS:,} ההגרלות. <a href="../">העמוד המלא</a>, עם כל הבדיקות שמעבר למבוקש.
 </footer>
 </main>
 <script>{SCRIPT}</script>

@@ -1,4 +1,4 @@
-/* The M3 page, version 2: what moves (scripts/m3_page_v2.py puts this inside docs/v2/index.html).
+/* The M3 page: what moves (scripts/m3_page_v2.py puts this inside docs/index.html).
    Every number it starts from is in the page's JSON (#page-data), written by the generator. Two files are loaded
    only when needed: rows.bin (every row of the test) and model.bin (the chosen model's trees). */
 
@@ -117,6 +117,9 @@ if (typeof document !== "undefined") (() => {
   const ratioWords = r => (Math.abs(r - 1) < 1e-9 ? "שתי הטעויות באותו מחיר"
     : r > 1 ? `הערכת חסר יקרה פי ${twoSig(r)}` : `הערכת יתר יקרה פי ${twoSig(1 / r)}`);
   const count = x => x.toLocaleString("en-US");
+  // a count before a noun, in Hebrew: one is singular and comes after the noun ("הערכת יתר אחת"), any other count first
+  const howMany = (k, one, many) => (k === 1 ? one : `${k} ${many}`);
+  const and_ = s => (/^\d/.test(s) ? "ו-" : "ו") + s; // "והערכת יתר אחת", "ו-2 הערכות יתר"
 
   // ------------------------------------------------------------------------------------------ theme
   const root = document.documentElement;
@@ -355,7 +358,8 @@ if (typeof document !== "undefined") (() => {
       const lo = Math.min(...drawn), hi = Math.max(...drawn);
       status.textContent = `ההגרלה ה-${drawn.length} שלכם: הטעות הממוצעת של המודל על 30 השורות האלה ${plain(mae, 3)}, ועל כל ה-test ${plain(D.testMae, 3)}.`
         + (drawn.length > 1 ? ` ב-${drawn.length} ההגרלות שלכם עד עכשיו: בין ${lo.toFixed(3)}° ל-${hi.toFixed(3)}° (הקווים הקטנים מתחת לגרף בפרק 4).` : " היא מסומנת בקו קטן מתחת לגרף בפרק 4.");
-      $("#rows-summary").textContent = `ב-30 השורות האלה: המודל צדק ב-${right} מתוך ${n}, ${moving} שורות של תנועה, ${under} הערכות חסר ו-${over} הערכות יתר של יותר מ-${D.wrongBy}°. (בקובץ השורות כל מספר מעוגל לאלפית המעלה.)`;
+      $("#rows-summary").textContent = `ב-30 השורות האלה: המודל צדק ב-${right} מתוך ${n}, ${howMany(moving, "שורה אחת של תנועה", "שורות של תנועה")}, `
+        + `${howMany(under, "הערכת חסר אחת", "הערכות חסר")} ${and_(howMany(over, "הערכת יתר אחת", "הערכות יתר"))} של יותר מ-${D.wrongBy}°. (בקובץ השורות כל מספר מעוגל לאלפית המעלה.)`;
       $("#back-30").hidden = false;
     } catch (err) {
       status.textContent = loadError(err);

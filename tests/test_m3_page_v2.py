@@ -1,4 +1,4 @@
-"""docs/v2/ (the M3 page, version 2) is what scripts/m3_page_v2.py writes now, and the model inside it predicts like
+"""docs/ (the M3 page, the main one) is what scripts/m3_page_v2.py writes now, and the model inside it predicts like
 the saved model: its file (model.bin) read back in Python, and the page's own code run in node."""
 
 import json
@@ -219,3 +219,52 @@ def test_rows_drawn_in_the_browser_have_the_same_columns(page):
     foot = re.search(r'<tfoot id="rows-foot">(.*?)</tfoot>', page, re.S).group(1)
     assert head.count("<th") == first.count("<td") == row_js.count("<td")
     assert foot.count("<td") == foot_js.count("<td")
+
+
+# ------------------------------------------------------------------------- what a reader of the page sees
+def test_the_page_does_not_talk_about_its_versions(page):
+    """A grader does not know there were versions: none in the title, in part 3 or in the footer, whose link to the
+    short page at v1/ is worded by what that page holds."""
+    for word in ("גרסה 1", "גרסה 2", "בגרסה"):
+        assert word not in page, word
+    assert re.search(r'<a href="v1/">[^<]+</a>', page)
+
+
+def test_counts_before_a_noun_read_right_in_hebrew(page, tmp_path):
+    """One comes after the noun, in the singular ("הערכת יתר אחת"), both on the page and in a draw in the browser."""
+    assert v2.how_many(1, "הערכת יתר אחת", "הערכות יתר") == "הערכת יתר אחת"
+    assert v2.how_many(0, "הערכת יתר אחת", "הערכות יתר") == "0 הערכות יתר"
+    assert v2.how_many(3, "הערכת יתר אחת", "הערכות יתר") == "3 הערכות יתר"
+    assert v2.and_("הערכת יתר אחת") == "והערכת יתר אחת" and v2.and_("2 הערכות יתר") == "ו-2 הערכות יתר"
+    summary = re.search(r'<p id="rows-summary">(.*?)</p>', page, re.S).group(1)
+    assert not re.search(r"(?<![\d.])1 (הערכות|שורות)", summary), summary
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    js = v2.JS_FILE.read_text(encoding="utf-8")
+    helpers = "\n".join(line for line in js.splitlines() if line.lstrip().startswith(("const howMany", "const and_")))
+    script = tmp_path / "count.js"
+    script.write_text(helpers + "\nprocess.stdout.write(JSON.stringify([howMany(1, 'אחת', 'רבות'), howMany(0, 'אחת', 'רבות'),"
+                      " and_(howMany(1, 'הערכת יתר אחת', 'הערכות יתר')), and_(howMany(2, 'הערכת יתר אחת', 'הערכות יתר'))]));",
+                      encoding="utf-8")
+    out = json.loads(subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60, check=True).stdout)
+    assert out == ["אחת", "0 רבות", "והערכת יתר אחת", "ו-2 הערכות יתר"]
+
+
+def test_the_verdicts_on_the_runs_after_training_are_honest(page):
+    """Part ד: "holds" only when the chosen model clearly beats the rule AND stays near its error on the test. Teleop
+    (about 7 times the test) and all 24 runs together beat the rule but are far from the test: weak, not holding."""
+    st = v2.future_status
+    assert st(0.112, 0.199, 0.432, 0.071) == ("good", "מחזיק", "")
+    assert st(0.493, 0.643, 0.664, 0.071) == ("warn", "חלש", "מנצח את הכלל, אבל רחוק מה-test")
+    assert st(1.161, 1.125, 1.063, 0.071) == ("bad", "נכשל", "גרוע מה-baseline")
+    assert st(0.190, 0.200, 0.430, 0.071) == ("warn", "חלש", "קרוב לכלל הפשוט")
+    assert st(0.210, 0.200, 0.430, 0.071) == ("warn", "חלש", "הכלל הפשוט טוב ממנו")
+    table = re.search(r'<table class="compare future">.*?<tbody>(.*?)</tbody>', page, re.S).group(1)
+    verdicts = {}
+    for tr in re.findall(r"<tr.*?</tr>", table, re.S):
+        title = re.search(r'<th scope="row">(.*?)<span', tr).group(1).replace("\u2060", "")
+        verdicts[title] = re.findall(r'data-state="\w+">(.*?)<', tr)[-1]
+    names = json.loads(v2.AFTER.read_text(encoding="utf-8"))["group_names"]
+    assert verdicts == {names["later"]: "מחזיק", names["right"]: "מחזיק", names["teleop"]: "חלש", names["cart"]: "נכשל",
+                        "כל 24 ההרצות": "חלש"}

@@ -21,6 +21,8 @@ Every number is computed here from files the scripts wrote, none typed by hand:
   models/m3_extra.json                                   (scripts/m3_extra.py)
   models/shoulder_lift_m3.joblib, models/m3_model_info.json, models/shoulder_lift_m3_band.json
   data/dummy_arm_clean.parquet                           (the usual pose of the arm, for the planned move)
+It also rewrites version 1 (docs/v1/index.html, by scripts/m3_page.py), which shows the same words: so the one
+command in docs/m3/my_words.md keeps both pages up to date.
 It writes three files: docs/index.html, and two it loads only when asked: docs/rows.bin (every row of the test,
 for the draws and the run view) and docs/model.bin (the chosen model's trees, for the model in the page).
 The style and the code of the page are in scripts/m3_page_v2.css and scripts/m3_page_v2.js, put inside the page,
@@ -148,6 +150,17 @@ def times(a: float, b: float) -> str:
     """'פי 7.0': how many times a is larger than b, with one decimal under 10."""
     r = a / b
     return f"{r:.1f}" if r < 10 else f"{r:.0f}"
+
+
+def how_many(count: int, one: str, many: str) -> str:
+    """A count before a noun, in Hebrew: one is singular and comes after the noun ("הערכת יתר אחת"); any other count
+    comes first, with the plural ("0 הערכות יתר", "2 הערכות יתר")."""
+    return one if count == 1 else f"{count} {many}"
+
+
+def and_(text: str) -> str:
+    """'and' before a word or a number: "והערכת יתר אחת", "ו-2 הערכות יתר"."""
+    return ("ו-" if text[:1].isdigit() else "ו") + text
 
 
 def ltr(text: str) -> str:
@@ -1197,7 +1210,7 @@ def section_rows(n: dict) -> str:
     body, foot, top = rows_table_body(n)
     return f"""
 {opening("rows", "must", "3", "30 שורות אקראיות מה-test: מה היה, מה המודל אמר, והאם צדק")}
-  <p>כל שורה היא רגע אחד (1/30 שנייה) בהרצה. <strong>מה היה:</strong> בכמה מעלות הכתף באמת פיגרה אחרי הפקודה. <strong>מה המודל אמר:</strong> החיזוי של מודל שלא ראה את ההרצה הזו. <strong>צדק?</strong> כן, כשהמודל טעה עד {WRONG_BY:g}°, ולא, כשטעה יותר (אותו קו כמו בטבלה של פרק 1). השורות הוגרלו מכל {n["n"]:,} השורות של ה-test, עם seed={SEED_ROWS} שנקבע לפני שראיתי אותן (אותן 30 שורות כמו בגרסה 1), והן ממוינות לפי ההרצה.</p>
+  <p>כל שורה היא רגע אחד (1/30 שנייה) בהרצה. <strong>מה היה:</strong> בכמה מעלות הכתף באמת פיגרה אחרי הפקודה. <strong>מה המודל אמר:</strong> החיזוי של מודל שלא ראה את ההרצה הזו. <strong>צדק?</strong> כן, כשהמודל טעה עד {WRONG_BY:g}°, ולא, כשטעה יותר (אותו קו כמו בטבלה של פרק 1). השורות הוגרלו מכל {n["n"]:,} השורות של ה-test, עם seed={SEED_ROWS} שנקבע לפני שראיתי אותן, והן ממוינות לפי ההרצה.</p>
   <div class="controls">
     <label class="check"><input type="checkbox" id="show-extra"> להראות גם מה אמרו ה-baseline והכלל הפשוט</label>
     <button type="button" class="btn" id="draw-30" data-icon="dice">להגריל 30 שורות אחרות</button>
@@ -1215,7 +1228,7 @@ def section_rows(n: dict) -> str:
     <tfoot id="rows-foot">{foot}</tfoot>
   </table></div>
   <p class="note">{ltr("show")}: הרצה של ההצגה. {ltr("edge")}: בדיקת קצה, תנועה שנבנתה כדי לדחוק את הזרוע, ושמה אחרי הנקודה. "זזה": הפקודה של הכתף זזה לפחות {MOVING:g}° בשנייה (↑ למעלה, ↓ למטה). שורה צבועה: טעות של יותר מ-{WRONG_BY:g}°. בתמונה הקטנה, הסקאלה מ-0° עד <span id="mini-top">{top:g}</span>°.</p>
-  <p id="rows-summary">ב-30 השורות האלה: המודל צדק ב-{n["sample_right"]} מתוך {ROWS}, {n["sample_moving"]} שורות של תנועה, {n["sample_under"]} הערכות חסר ו-{n["sample_over"]} הערכות יתר של יותר מ-{WRONG_BY:g}°.</p>
+  <p id="rows-summary">ב-30 השורות האלה: המודל צדק ב-{n["sample_right"]} מתוך {ROWS}, {how_many(n["sample_moving"], "שורה אחת של תנועה", "שורות של תנועה")}, {how_many(n["sample_under"], "הערכת חסר אחת", "הערכות חסר")} {and_(how_many(n["sample_over"], "הערכת יתר אחת", "הערכות יתר"))} של יותר מ-{WRONG_BY:g}°.</p>
   </div>
 </section>"""
 
@@ -1406,10 +1419,26 @@ def section_live(n: dict) -> str:
 
 
 MODEL_SIZE_PLACEHOLDER = "__MODEL_SIZE__"
+CLEAR_WIN = 0.8  # part ד: "beats the rule" = at least 20% under the simple rule's error
+FAR_FROM_TEST = 2.0  # part ד: "holds" = at most this many times the chosen model's error on the test
+
+
+def future_status(model: float, line: float, mean: float, test: float) -> tuple[str, str, str]:
+    """Part ד's verdict on the chosen model in a group of runs after training, from its MAE there, the simple rule's,
+    the baseline's, and its own MAE on the test: (the state, the word, why, or "" when it holds). It holds only when it
+    clearly beats the rule AND stays near its level on the test; beating the rule far above that level is weak."""
+    if model > mean:
+        return "bad", "נכשל", "גרוע מה-baseline"
+    if model >= CLEAR_WIN * line:
+        return "warn", "חלש", "הכלל הפשוט טוב ממנו" if model > line else "קרוב לכלל הפשוט"
+    if model > FAR_FROM_TEST * test:
+        return "warn", "חלש", "מנצח את הכלל, אבל רחוק מה-test"
+    return "good", "מחזיק", ""
 
 
 def section_future(n: dict) -> str:
     fut, after, chosen = n["extra"]["future"], n["after"], n["chosen"]
+    test = n["models"][chosen]["all"]["mae"]
     groups = ["later", "right", "teleop", "cart"]
     names = after["group_names"]
     order = ["mean", "line", "ridge", "knn", "tree", "forest", chosen]
@@ -1424,9 +1453,8 @@ def section_future(n: dict) -> str:
         cells = "".join(
             f'<td class="num{" win" if k == best else ""}{" chosen-col" if k == chosen else ""}">'
             f'{"<strong>" if k == best else ""}{deg(data[k]["mae_all"])}{"</strong>" if k == best else ""}</td>' for k in order)
-        held = (state("good", "מחזיק") if data[chosen]["mae_all"] < data["line"]["mae_all"] * 0.8 else
-                (state("bad", "נכשל") + '<span class="sub">גרוע מה-baseline</span>' if data[chosen]["mae_all"] > data["mean"]["mae_all"]
-                 else state("warn", "חלש")))
+        kind, word, why = future_status(data[chosen]["mae_all"], data["line"]["mae_all"], data["mean"]["mae_all"], test)
+        held = state(kind, word) + (f'<span class="sub">{escape(why)}</span>' if why else "")
         best_note = f'<span class="sub">{escape(TINY[base_best])} הכי טוב כאן</span>' if base_best in ("mean", "line") else ""
         return (f'<tr{extra}><th scope="row">{escape(title)}<span class="setting">{runs} הרצות, {rows:,} שורות</span></th>{cells}'
                 f'<td>{held}{best_note}</td></tr>')
@@ -1450,7 +1478,7 @@ def section_future(n: dict) -> str:
     <thead><tr><th scope="col">ההרצות</th>{head}<th scope="col">המודל שבחרתי</th></tr></thead>
     <tbody>{body}</tbody>
   </table></div>
-  <p class="note">MAE על כל השורות. מודגש: המודל הטוב ביותר בכל שורה.</p>
+  <p class="note">MAE על כל השורות. מודגש: המודל הטוב ביותר בכל שורה. <strong>מחזיק:</strong> טועה לפחות {1 - CLEAR_WIN:.0%} פחות מהכלל הפשוט, ועד פי {FAR_FROM_TEST:g} מהטעות שלו על ה-test ({deg(test)}). <strong>חלש:</strong> טוב מה-baseline, אבל לא מחזיק. <strong>נכשל:</strong> גרוע מה-baseline.</p>
   <ul class="reasons">
     <li><strong>על השולחן הוא מחזיק:</strong> {deg(later[chosen]["mae_all"])} בהצגות המאוחרות, ו-{deg(fut["groups"]["right"][chosen]["mae_all"])} על הזרוע הימנית, שאף מודל לא ראה.</li>
     <li><strong>ב-teleop</strong> אדם מזיז את זרוע ה-leader, בתנועות שלא היו באימון. כל המודלים חלשים שם, ו{escape(TINY[best_teleop])} קצת טוב יותר ({deg(teleop[best_teleop]["mae_all"])} מול {deg(teleop[chosen]["mae_all"])}). {"על כל 24 ההרצות יחד " + escape(TINY[best_all]) + " ראשון, בהפרש קטן: כמו ב-test, הם בתיקו." if best_all != chosen else ""}</li>
@@ -1655,7 +1683,7 @@ def page(n: dict, rows_size: int, model_size: int) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dummy Arm Watch, M3: מודל שחוזה את הפיגור של הכתף (גרסה 2)</title>
+<title>Dummy Arm Watch, M3: מודל שחוזה את הפיגור של הכתף</title>
 <meta name="description" content="M3 של איתן ג'וסף בקורס וייב קודינג עם קלוד: חמישה מודלים מול ה-baseline והכלל הפשוט, הבחירה, 30 שורות מה-test וההסבר, ומעבר לזה: test על העתיד, והמודל עצמו רץ בעמוד.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f3c300">
@@ -1671,7 +1699,7 @@ def page(n: dict, rows_size: int, model_size: int) -> str:
 {body}
 </main>
 <footer class="foot"><div class="wrap">
-  <p>גרסה 2 של העמוד. כל מספר בו מחושב על ידי {code("scripts/m3_page_v2.py")} מהקבצים שכתבו הסקריפטים של M3, ובדיקה אוטומטית ({code("tests/test_m3_page_v2.py")}) מוודאת שהעמוד ושני קובצי הנתונים שלו מעודכנים, ושהמודל שבעמוד חוזה בדיוק כמו המודל השמור. <a href="v1/">גרסה 1 של העמוד</a>, הקצרה, עדיין כאן.</p>
+  <p>כל מספר בעמוד מחושב על ידי {code("scripts/m3_page_v2.py")} מהקבצים שכתבו הסקריפטים של M3, ובדיקה אוטומטית ({code("tests/test_m3_page_v2.py")}) מוודאת שהעמוד ושני קובצי הנתונים שלו מעודכנים, ושהמודל שבעמוד חוזה בדיוק כמו המודל השמור. <a href="v1/">עמוד קצר יותר</a>: ארבעת החלקים של המשימה בלבד, בלי הפרקים שמעבר למבוקש.</p>
 </div></footer>
 <script id="page-data" type="application/json">{data}</script>
 <script>{js}</script>
@@ -1696,3 +1724,8 @@ if __name__ == "__main__":
     for path, blob in build().items():
         path.write_bytes(blob)
         print(f"wrote {path.relative_to(ROOT)} ({len(blob) / 1e3:,.0f} KB)")
+    import m3_page  # version 1, at docs/v1/: it shows the same words, so it is written again with them
+
+    m3_page.PAGE.parent.mkdir(parents=True, exist_ok=True)
+    m3_page.PAGE.write_text(m3_page.build(), encoding="utf-8")
+    print(f"wrote {m3_page.PAGE.relative_to(ROOT)}")
