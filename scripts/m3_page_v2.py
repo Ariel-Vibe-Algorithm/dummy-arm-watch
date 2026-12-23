@@ -1037,8 +1037,8 @@ def section_table(n: dict) -> str:
   </table></div>
   <p class="note" id="table-note">מודגש: הטוב ביותר מבין חמשת המודלים בכל עמודה. שתי הטעויות הן באחוזים מהשורות.</p>
   <dl class="defs">
-    <div><dt>הערכת חסר</dt><dd>המודל אמר פחות פיגור ממה שהיה, ביותר מהסף. הזרוע מאחור יותר ממה שציפינו, ועלולה לפגוע במשהו בלי שמישהו מצפה לזה.</dd></div>
-    <div><dt>הערכת יתר</dt><dd>המודל אמר יותר פיגור ממה שהיה, ביותר מהסף. מאטים בלי צורך, והתראה עלולה לקפוץ סתם.</dd></div>
+    <div><dt>הערכת חסר</dt><dd>המודל אמר פחות פיגור ממה שהיה, ביותר מהסף. הזרוע מאחור יותר ממה שציפינו, ועלולה לפגוע במשהו בלי שמישהו מצפה לזה. גם ההתראה עלולה לקפוץ סתם, כי היא קופצת כשהפיגור גדול בהרבה מהחזוי.</dd></div>
+    <div><dt>הערכת יתר</dt><dd>המודל אמר יותר פיגור ממה שהיה, ביותר מהסף. מאטים בלי צורך, וההתראה עלולה לפספס תקיעה קטנה.</dd></div>
     <div><dt>MAE ו-RMSE</dt><dd>MAE: בכמה מעלות החיזוי רחוק מהפיגור שנמדד, בממוצע. RMSE: אותו דבר, אבל כל טעות עולה בריבוע לפני הממוצע, ולכן טעות גדולה שוקלת הרבה יותר. במפגש 8: בודקים את שניהם, ובוחרים לפי אחד (כאן MAE).</dd></div>
     <div><dt>טווח 95%</dt><dd>מתחת לכל MAE: אם היו מגרילים שוב את 45 ההרצות ({BOOT:,} פעמים, bootstrap), ב-95% מהפעמים ה-MAE היה בטווח הזה. מגרילים הרצות ולא שורות, כי הרצה היא הדוגמה הבלתי תלויה.</dd></div>
     <div class="full-def"><dt>שאר העמודות</dt><dd>חציון, 90% ו-99%: הטעות שמתחתיה נמצאות חצי, 90% ו-99% מהשורות. הטיה: הממוצע של הטעות עם הסימן (פלוס: אומר יותר מדי בממוצע). "מול המודל שנבחר": בכמה ה-MAE שלו גבוה משל המודל שבחרתי, וטווח 95% להפרש בהגרלה של ההרצות. אם הטווח לא כולל 0, ההבדל אמיתי.</dd></div>
@@ -1620,6 +1620,12 @@ def section_method(n: dict) -> str:
 </section>"""
 
 
+def steady(values) -> list[float]:
+    """The values with 12 significant digits. A power (RATIOS) can end in another 16th digit on Linux than on a Mac,
+    and then the page built on GitHub would not be the page built here, to the byte."""
+    return [float(f"{v:.12g}") for v in values]
+
+
 def page_data(n: dict) -> dict:
     """What the page's code needs, as JSON inside the page."""
     chosen = n["chosen"]
@@ -1636,7 +1642,7 @@ def page_data(n: dict) -> dict:
     return {
         "chosen": chosen, "keys": KEYS, "models": models, "lines": [f"{t:g}" for t in LINES], "wrongBy": WRONG_BY,
         "n": n["n"], "nMoving": int(n["pred"]["moving"].sum()),
-        "ratios": RATIOS.tolist(), "cost": {k: n["cost"][k] for k in KEYS}, "costChart": COST_CHART,
+        "ratios": steady(RATIOS), "cost": {k: steady(n["cost"][k]) for k in KEYS}, "costChart": COST_CHART,
         "rows": ROWS, "seedRows": SEED_ROWS, "official": n["pick"].tolist(),
         "sampleMae": n["sample_mae"][chosen], "testMae": n["models"][chosen]["all"]["mae"],
         "baseMae": n["models"]["mean"]["all"]["mae"], "ruleMae": n["models"]["line"]["all"]["mae"],
