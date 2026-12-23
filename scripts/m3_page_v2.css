@@ -279,7 +279,7 @@ ol.rank li {
 ol.rank li::before { content: counter(r); font-weight: 900; font-stretch: 62.5%; font-size: 1.05rem; color: var(--ink-2); }
 ol.rank li.chosen { background: var(--yellow); color: var(--black); border-color: var(--yellow); font-weight: 700; }
 ol.rank li.chosen::before { color: var(--black); }
-.jump { white-space: nowrap; }
+.jump, .whole { white-space: nowrap; }
 
 /* states: an icon and a word, never the colour alone */
 .status, [data-state] { --i: var(--i-wait); }

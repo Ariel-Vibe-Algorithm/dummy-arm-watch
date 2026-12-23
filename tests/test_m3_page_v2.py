@@ -12,12 +12,13 @@ import joblib
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.model_selection import GroupKFold
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 import m3_page_v2 as v2  # noqa: E402
-from features import CYCLE, FEATURES, JOINT, JOINTS, add_features, from_commands, plan_move, predict_lag  # noqa: E402
+from features import CYCLE, FEATURES, JOINT, JOINTS, MOVING, add_features, from_commands, plan_move, predict_lag  # noqa: E402
 
 # Planned moves the page's code and Python must agree on: (start, end, speed), with half speeds as the page asks for.
 PLANS = [(-65, -45, 20), (-45, -65, 20), (-65, -45, 10), (-70, 30, 60), (30, -70, 37), (-30, 20, 11.5), (-50, -49, 5), (0, -14, 2.5)]
@@ -208,6 +209,26 @@ def test_each_of_the_30_rows_says_if_the_model_was_right(page):
     foot = re.search(r'<tfoot id="rows-foot">(.*?)</tfoot>', page, re.S).group(1)
     assert f"<strong>{right}</strong> <span class=\"way\">מתוך {v2.ROWS}</span>" in foot
     assert f"המודל צדק ב-{right} מתוך {v2.ROWS}" in page
+
+
+def test_the_moves_like_the_wrong_row_are_counted_right(page):
+    """Under the wrong row the page says how many moves like it its model had learned from: counted again here, from the
+    predictions file, cycle by cycle."""
+    pred = pd.read_parquet(v2.PREDICTIONS)
+    train, test = next((a, b) for a, b in GroupKFold(n_splits=5).split(pred, groups=pred["run"])
+                       if "edge-14" in set(pred["run"].iloc[b]))  # row 18: edge-14, 35.7 s
+    row = pred.index[(pred["run"] == "edge-14") & (pred["t"] == 35.733)][0]
+    slow = pd.Series(0, index=pred.index)
+    for _, run in pred.groupby("run", sort=False):
+        t, speed = run["t"].to_numpy(), run["speed"].to_numpy()
+        for i in np.flatnonzero(np.abs(speed) >= MOVING):
+            back = slice(max(0, i - 40), i + 1)  # more than a second of cycles
+            signs = np.sign(speed[back][(t[back] >= t[i] - v2.TURN_WINDOW) & (np.abs(speed[back]) >= MOVING)])
+            slow[run.index[i]] = int((signs[1:] != signs[:-1]).sum())
+    fast = int((pred["speed"].iloc[train].abs() >= round(abs(pred["speed"][row]))).sum())
+    text = re.search(r'<p id="like-worst">(.*?)</p>', page, re.S).group(1)
+    assert f"למד מ-{len(train):,} שורות" in text and f"ב-{fast} מהן" in text
+    assert f"הפכה כיוון {slow[row]} פעמים" in text and f"לכל היותר {slow.iloc[train].max()} פעמים" in text
 
 
 def test_rows_drawn_in_the_browser_have_the_same_columns(page):

@@ -101,6 +101,11 @@ APP = "https://dummy-arm-watch.vercel.app/app/"
 CARD = f"{REPO}/blob/main/docs/m3/model_card.md"
 BASELINE_MD = f"{REPO}/blob/main/baseline.md"
 NOTEBOOK = f"{REPO}/blob/main/m3_models.ipynb"
+# What each of the two errors does to Dummy: under the table of part 1, and next to the decision in part 2.
+UNDER_COSTS = ("הזרוע מאחור יותר ממה שציפינו, ועלולה לפגוע במשהו בלי שמישהו מצפה לזה. גם ההתראה עלולה לקפוץ סתם, "
+               "כי היא קופצת כשהפיגור גדול בהרבה מהחזוי.")
+OVER_COSTS = "מאטים בלי צורך, וההתראה עלולה לפספס תקיעה קטנה."
+TURN_WINDOW = 1.0  # seconds: how far back to count the turns of the shoulder's command (turns)
 # The operator's own words in parts 2 and 4 (the brief: "the choice and the explanation, you write them"), read as written.
 WORDS = ROOT / "docs" / "m3" / "my_words.md"
 WORDS_PARTS = {"choice": "הבחירה", "explain": "30 השורות מול כל ה-test", "wrong": "השורה שהמודל טעה בה"}  # part: its heading
@@ -221,6 +226,21 @@ def metrics(err: np.ndarray, y: np.ndarray) -> dict:
     }
 
 
+def turns(t: np.ndarray, speed: np.ndarray, window: float = TURN_WINDOW) -> np.ndarray:
+    """For one run in time order: how many times the shoulder's command turned round (from up to down, or back) in the
+    last `window` seconds, cycle by cycle. A cycle that hardly moves (below MOVING) has no direction, and is skipped."""
+    out = np.zeros(len(t), dtype=int)
+    moves = np.flatnonzero(np.abs(speed) >= MOVING)
+    if len(moves) == 0:
+        return out
+    turned = np.r_[0, np.cumsum(np.diff(np.sign(speed[moves])) != 0)]  # the turns up to each moving cycle
+    first = np.searchsorted(moves, np.searchsorted(t, t - window))  # the first moving cycle inside the window
+    last = np.searchsorted(moves, np.arange(len(t)), side="right") - 1  # and the last one, up to this cycle
+    seen = last >= first
+    out[seen] = turned[last[seen]] - turned[first[seen]]
+    return out
+
+
 def run_bootstrap(a: np.ndarray, run_of: np.ndarray, rows: np.ndarray, picks: np.ndarray) -> tuple[float, float]:
     """A 95% range for the MAE over the rows given, drawing whole runs (a run is the independent example, not a row)."""
     n_runs = picks.shape[1]
@@ -329,6 +349,17 @@ def numbers() -> dict:
             "seconds": float(pred["t"].iloc[hi - 1] - pred["t"].iloc[lo]),
         })
 
+    # The wrong row: how many moves like it had its model seen? It learned from the runs of the other four folds.
+    turned = np.concatenate([turns(g["t"].to_numpy(), g["speed"].to_numpy()) for _, g in pred.groupby("run", sort=False)])
+    at = int(np.flatnonzero(pred.index == worst.name)[0])
+    learned = fold_of_row != fold_of_row[at]
+    as_fast = learned & (pred["speed"].abs().to_numpy() >= round(abs(worst["speed"])))  # the speed as the page shows it
+    like_worst = {
+        "learned": int(learned.sum()), "speed": round(abs(worst["speed"])), "as_fast": int(as_fast.sum()),
+        "as_fast_runs": [r["label"] for r in run_list if as_fast[r["start"]:r["start"] + r["rows"]].any()],
+        "turns": int(turned[at]), "turns_learned": int(turned[learned].max()),
+    }
+
     clean = pd.read_parquet(CLEAN)
     speed = clean[f"{JOINT}_speed"].abs()
     model = joblib.load(MODEL)
@@ -342,6 +373,7 @@ def numbers() -> dict:
         "sample_right": int((sample["err"] <= WRONG_BY).sum()),  # "right": an error of at most WRONG_BY
         "right_all": float((absolute[chosen] <= WRONG_BY).mean()),
         "worst_pos": int(list(sample.index).index(worst.name)) + 1,  # its number in the table of part 3
+        "like_worst": like_worst,
         "sample_under": int(((sample["said"] - sample["lag"]) < -WRONG_BY).sum()),
         "sample_over": int(((sample["said"] - sample["lag"]) > WRONG_BY).sum()),
         "spread": spread, "spread_low": float(np.percentile(spread, 2.5)), "spread_high": float(np.percentile(spread, 97.5)),
@@ -1037,8 +1069,8 @@ def section_table(n: dict) -> str:
   </table></div>
   <p class="note" id="table-note">מודגש: הטוב ביותר מבין חמשת המודלים בכל עמודה. שתי הטעויות הן באחוזים מהשורות.</p>
   <dl class="defs">
-    <div><dt>הערכת חסר</dt><dd>המודל אמר פחות פיגור ממה שהיה, ביותר מהסף. הזרוע מאחור יותר ממה שציפינו, ועלולה לפגוע במשהו בלי שמישהו מצפה לזה. גם ההתראה עלולה לקפוץ סתם, כי היא קופצת כשהפיגור גדול בהרבה מהחזוי.</dd></div>
-    <div><dt>הערכת יתר</dt><dd>המודל אמר יותר פיגור ממה שהיה, ביותר מהסף. מאטים בלי צורך, וההתראה עלולה לפספס תקיעה קטנה.</dd></div>
+    <div><dt>הערכת חסר</dt><dd>המודל אמר פחות פיגור ממה שהיה, ביותר מהסף. {UNDER_COSTS}</dd></div>
+    <div><dt>הערכת יתר</dt><dd>המודל אמר יותר פיגור ממה שהיה, ביותר מהסף. {OVER_COSTS}</dd></div>
     <div><dt>MAE ו-RMSE</dt><dd>MAE: בכמה מעלות החיזוי רחוק מהפיגור שנמדד, בממוצע. RMSE: אותו דבר, אבל כל טעות עולה בריבוע לפני הממוצע, ולכן טעות גדולה שוקלת הרבה יותר. במפגש 8: בודקים את שניהם, ובוחרים לפי אחד (כאן MAE).</dd></div>
     <div><dt>טווח 95%</dt><dd>מתחת לכל MAE: אם היו מגרילים שוב את 45 ההרצות ({BOOT:,} פעמים, bootstrap), ב-95% מהפעמים ה-MAE היה בטווח הזה. מגרילים הרצות ולא שורות, כי הרצה היא הדוגמה הבלתי תלויה.</dd></div>
     <div class="full-def"><dt>שאר העמודות</dt><dd>חציון, 90% ו-99%: הטעות שמתחתיה נמצאות חצי, 90% ו-99% מהשורות. הטיה: הממוצע של הטעות עם הסימן (פלוס: אומר יותר מדי בממוצע). "מול המודל שנבחר": בכמה ה-MAE שלו גבוה משל המודל שבחרתי, וטווח 95% להפרש בהגרלה של ההרצות. אם הטווח לא כולל 0, ההבדל אמיתי.</dd></div>
@@ -1112,8 +1144,9 @@ def section_choice(n: dict, words: dict) -> str:
         f'ו-{pct(c["all"]["over"][lk])} הערכת יתר; {other} {pct(r["all"]["under"][lk])} ו-{pct(r["all"]["over"][lk])}.</li>',
         f'<li><strong>{name} מול {other}:</strong> הרצה מול הרצה, {name} טועה פחות ב-{r["wins"]} מתוך 45. '
         f'הטווח של ההפרש ביניהם (95%, בהגרלה חוזרת של 45 ההרצות): {signed(r["all"]["diff_low"])} עד {signed(r["all"]["diff_high"])}, '
-        f'{"כולל את 0" if tie else "לא כולל את 0"}. הקובץ של {other} {r["file_kb"] / 1000:.1f} MB, ושל '
-        f'{name} {c["file_kb"]:.0f} KB; החיזוי של {other} איטי פי {r["predict_ms"] / c["predict_ms"]:.1f}.</li>',
+        f'{"כולל את 0: בדיוק אין ביניהם הבדל ברור" if tie else "לא כולל את 0"}. '
+        f'ההבדל בגודל ברור: הקובץ של {other} {r["file_kb"] / 1000:.1f} MB, ושל {name} {c["file_kb"]:.0f} KB, '
+        f'קטן פי {r["file_kb"] / c["file_kb"]:.0f}. החיזוי של {other} איטי פי {r["predict_ms"] / c["predict_ms"]:.1f}.</li>',
         f'<li><strong>הכלל שבקוד:</strong> {code("scripts/train_m3.py")} בוחר את המודל עם ה-MAE הקטן ביותר על כל השורות, '
         f'אם הוא טועה פחות מהכלל הפשוט גם כשהכתף זזה. לפי הכלל הזה הוא בחר במודל {escape(SHORT[chosen])}, ובו משתמשים העמוד הזה '
         f'ולשונית "M3: המודל" ב<a href="{APP}">אפליקציה</a>.</li>',
@@ -1136,7 +1169,12 @@ def section_choice(n: dict, words: dict) -> str:
   <ul class="reasons">{"".join(facts)}</ul>
 
   <h3>איזו טעות יקרה יותר?</h3>
-  <p>במפגש 8 ראינו שלא לכל טעות אותו מחיר. מה יקר יותר ל-Dummy, הערכת חסר או הערכת יתר? זו החלטה של הצוות. הכלי הזה מראה אם הבחירה תלויה בה: הזיזו את הסמן, וכל מודל מקבל ציון שבו הטעות היקרה שוקלת יותר. ביחס 1:1 הציון הוא בדיוק ה-MAE.</p>
+  <p>במפגש 8 ראינו שלא לכל טעות אותו מחיר. מה יקר יותר ל-Dummy, הערכת חסר או הערכת יתר? זו החלטה של הצוות. מה כל אחת מהן גורמת:</p>
+  <ul class="reasons">
+    <li><strong>הערכת חסר:</strong> {UNDER_COSTS}</li>
+    <li><strong>הערכת יתר:</strong> {OVER_COSTS}</li>
+  </ul>
+  <p>הכלי הזה מראה אם הבחירה תלויה בהחלטה הזו: הזיזו את הסמן, וכל מודל מקבל ציון שבו הטעות היקרה שוקלת יותר. ביחס 1:1 הציון הוא בדיוק ה-MAE.</p>
   <div class="slider-row">
     <span class="end">הערכת יתר יקרה פי 10</span>
     <input type="range" id="cost-ratio" min="0" max="{len(RATIOS) - 1}" step="1" value="{len(RATIOS) // 2}" dir="ltr" aria-label="היחס בין המחיר של הערכת חסר למחיר של הערכת יתר">
@@ -1266,6 +1304,12 @@ def section_explain(n: dict, words: dict) -> str:
         ("מהטעות של 30 השורות", pct(n["worst_share"], 0)),
     ]
     card_html = "".join(f"<div><dt>{a}</dt><dd>{b}</dd></div>" for a, b in card)
+    k = n["like_worst"]
+    where = f'כולן מהרצה אחת (<span class="whole">{ltr(k["as_fast_runs"][0])}</span>)' if len(k["as_fast_runs"]) == 1 else f"מ-{len(k['as_fast_runs'])} הרצות"
+    seen = (f'<p id="like-worst"><strong>כמה תנועות כאלה המודל ראה:</strong> המודל שחזה את השורה הזו למד מ-{k["learned"]:,} שורות. '
+            f'ב-{k["as_fast"]} מהן ({pct(k["as_fast"] / k["learned"], 2)}) הפקודה של הכתף זזה ב-{k["speed"]}° בשנייה ומעלה, {where}. '
+            f'הנענוע: בשנייה שלפני השורה הזו הפקודה הפכה כיוון {k["turns"]} פעמים. בשורות שמהן המודל למד היא הפכה כיוון '
+            f'לכל היותר {k["turns_learned"]} פעמים בשנייה.</p>')
     facts = [
         f"<li><strong>הטעויות בכל ה-test:</strong> בחצי מהשורות המודל טועה פחות מ-{deg(n['median_err'])}. 1% הטעויות הגדולות "
         f"({n['top_rows']:,} שורות, כל אחת יותר מ-{deg(n['top_min'], 2)}) הן {pct(n['top_share'], 0)} מכל הטעות, ו-5% הגדולות הן "
@@ -1295,6 +1339,7 @@ def section_explain(n: dict, words: dict) -> str:
     <p><a href="#run" class="jump" data-run="{w_index}" data-t="{w["t"]:.3f}">לראות את הרגע הזה בפרק ב</a></p>
   </div>
   {own_words("wrong", words["wrong"])}
+  {seen}
 
   <h3>המספרים מאחורי ההסבר</h3>
   <ul class="reasons">{"".join(facts)}</ul>
