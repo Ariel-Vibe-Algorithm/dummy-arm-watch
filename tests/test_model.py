@@ -41,9 +41,9 @@ def test_the_baselines_are_the_ones_of_baseline_md(comparison):
     assert comparison.loc["line", "mae_moving"] == pytest.approx(0.635, abs=0.001)
 
 
-def test_three_algorithms_and_the_best_one_was_chosen(comparison, info):
+def test_five_algorithms_and_the_best_one_was_chosen(comparison, info):
     algorithms = comparison[comparison["kind"] == "algorithm"]
-    assert len(algorithms) == 3 and algorithms["chosen"].sum() == 1
+    assert list(algorithms.index) == ["ridge", "knn", "tree", "forest", "hgb"] and algorithms["chosen"].sum() == 1
     assert info["chosen"] == algorithms["mae_all"].idxmin() == algorithms.index[algorithms["chosen"]][0]
     chosen = comparison.loc[info["chosen"]]
     for baseline in ("mean", "line"):
